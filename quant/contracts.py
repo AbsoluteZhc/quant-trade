@@ -1,7 +1,7 @@
 """Global interface definitions. Every module imports from here."""
 from dataclasses import dataclass, field, asdict
-from datetime import datetime
-from typing import Optional
+from datetime import datetime, timezone
+from typing import Optional, Protocol, runtime_checkable
 import uuid
 
 
@@ -25,6 +25,10 @@ class OHLCVRow:
         if self.open <= 0: errors.append("open must be positive")
         if self.high < max(self.open, self.close): errors.append("high < max(open,close)")
         if self.low > min(self.open, self.close): errors.append("low > min(open,close)")
+        if self.high < self.low: errors.append("high < low")
+        if self.high <= 0: errors.append("high must be positive")
+        if self.low <= 0: errors.append("low must be positive")
+        if self.close <= 0: errors.append("close must be positive")
         if self.volume < 0: errors.append("volume negative")
         return errors
 
@@ -48,6 +52,12 @@ class NetflowRow:
     inflow: float
     outflow: float
     netflow: float
+
+    def validate(self) -> list[str]:
+        errors = []
+        if abs(self.netflow - (self.inflow - self.outflow)) > 1e-9:
+            errors.append("netflow != inflow - outflow")
+        return errors
 
 
 # --- Factor Studio schemas ---
@@ -77,7 +87,7 @@ class FactorValue:
 class Signal:
     """Trading signal — the interface contract between Factor Studio and Trading Engine."""
     signal_id: str = field(default_factory=lambda: str(uuid.uuid4()))
-    timestamp: datetime = field(default_factory=datetime.utcnow)
+    timestamp: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     symbol: str = ""
     signal: str = ""        # "BUY" | "SELL" | "CLOSE"
     strength: float = 0.0   # 0.0–1.0
@@ -85,12 +95,12 @@ class Signal:
     stop_loss: Optional[float] = None
     take_profit: Optional[float] = None
     strategy: str = ""
-    factors: dict = field(default_factory=dict)
-    metadata: dict = field(default_factory=lambda: {"timeframe": "15m", "expires_at": ""})
+    factors: dict[str, float] = field(default_factory=dict)
+    metadata: dict[str, str] = field(default_factory=lambda: {"timeframe": "15m", "expires_at": ""})
 
     def to_json(self) -> dict:
         d = asdict(self)
-        d["timestamp"] = self.timestamp.isoformat() + "Z"
+        d["timestamp"] = self.timestamp.astimezone(timezone.utc).isoformat()
         if d["stop_loss"] is None: del d["stop_loss"]
         if d["take_profit"] is None: del d["take_profit"]
         return d
@@ -98,7 +108,8 @@ class Signal:
 
 # --- Store protocol ---
 
-class DataStoreProtocol:
+@runtime_checkable
+class DataStoreProtocol(Protocol):
     """Interface for data storage backends. Implementations: DuckDBStore."""
     def write_ohlcv(self, rows: list[OHLCVRow]) -> None: ...
     def read_ohlcv(self, symbol: str, timeframe: str, start: datetime, end: datetime) -> list[OHLCVRow]: ...
