@@ -86,9 +86,19 @@ quant/
 - Interface contracts in `contracts.py` define all data shapes.
 
 ## Completed Modules
-- Task 1: `quant/contracts.py` — all interface definitions (OHLCVRow, DerivativesRow, NetflowRow, FactorDefinition, FactorValue, Signal, DataStoreProtocol)
-- Task 2: `quant/data_hub/collectors/market.py` — MarketCollector (ccxt OHLCV + derivatives + netflow stub)
-- Task 3: `quant/data_hub/pipeline/cleaner.py` + `validator.py` — dedup, gap fill, outlier flag, schema validation
+**Phase 1 COMPLETE** — all 11 tasks done, 30 tests passing, E2E pipeline verified.
+
+- Task 1: `quant/contracts.py` — all interface definitions
+- Task 2: `quant/data_hub/collectors/market.py` — MarketCollector (ccxt OHLCV + derivatives)
+- Task 3: `quant/data_hub/pipeline/cleaner.py` + `validator.py` — dedup, gap fill, outlier flag
+- Task 4: `quant/data_hub/pipeline/store.py` — DuckDBStore (Parquet date-partitioned)
+- Task 5: `quant/data_hub/features/preprocessing.py` — SMA, returns, volatility, price position
+- Task 6: `quant/factor_studio/library/loader.py` + `pump_coin_factors.yaml` — 5 initial factors
+- Task 7: `quant/factor_studio/signal/generator.py` + `evaluation/evaluator.py` — IC-weighted signal gen
+- Task 8: `quant/risk_gate/gate.py` — Layer 2.5, fail-closed, YAML-configurable
+- Task 9: `quant/trading/strategies/signal_receiver.py` — freqtrade strategy + JSONL signal bus
+- Task 10: `quant/adapters/alpha_klines.py` — BN Alpha thin adapter
+- Task 11: `Makefile` + `quant/tests/test_e2e_backtest.py` — E2E pipeline verified
 
 ## Next Module
-Task 4: `quant/data_hub/pipeline/store.py` — DuckDBStore (Parquet date-partitioned storage)
+Phase 2: Factor Engine — full evaluator (IR, decay, stability), auto mining, Factor Manager dashboard
