@@ -1,8 +1,6 @@
 """data_hub/collectors/market.py — ccxt-based market data fetcher"""
 import ccxt
-import pandas as pd
 from datetime import datetime
-from typing import Optional
 from contracts import OHLCVRow, DerivativesRow, NetflowRow
 
 
@@ -25,7 +23,7 @@ class MarketCollector:
             if not raw:
                 break
             for candle in raw:
-                ts = datetime.fromtimestamp(candle[0] / 1000)
+                ts = datetime.utcfromtimestamp(candle[0] / 1000)
                 if ts > until:
                     break
                 all_rows.append(OHLCVRow(
@@ -40,6 +38,8 @@ class MarketCollector:
                     volume=float(candle[5]),
                 ))
             since_ms = raw[-1][0] + 1
+            if len(raw) < limit:
+                break
         return all_rows
 
     def fetch_derivatives(self, symbol: str) -> list[DerivativesRow]:
@@ -47,11 +47,11 @@ class MarketCollector:
         raw = self._api.fetch_funding_rate(symbol)
         oi = self._api.fetch_open_interest(symbol)
         return [DerivativesRow(
-            timestamp=datetime.fromtimestamp(raw["timestamp"] / 1000),
+            timestamp=datetime.fromtimestamp(raw["timestamp"] / 1000) if raw.get("timestamp") else datetime.utcnow(),
             symbol=raw["symbol"],
             exchange=self.exchange_name,
             funding_rate=float(raw["fundingRate"]),
-            open_interest=float(oi["openInterestAmount"]),
+            open_interest=float(oi.get("openInterestAmount") or oi.get("openInterest", 0)),
         )]
 
     def fetch_netflow(
