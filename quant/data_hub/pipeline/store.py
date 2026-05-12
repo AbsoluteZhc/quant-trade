@@ -3,6 +3,7 @@ import os
 import glob
 import duckdb
 import pandas as pd
+from dataclasses import asdict
 from datetime import datetime
 from contracts import OHLCVRow, DerivativesRow
 
@@ -25,7 +26,7 @@ class DuckDBStore:
         return os.path.join(dirpath, f"{date.strftime('%Y-%m-%d')}.parquet")
 
     def write_ohlcv(self, rows: list[OHLCVRow], symbol: str, timeframe: str, date: datetime):
-        df = pd.DataFrame([r.__dict__ for r in rows])
+        df = pd.DataFrame([asdict(r) for r in rows])
         if df.empty:
             return
         path = self._parquet_path(symbol, timeframe, date)
@@ -40,9 +41,9 @@ class DuckDBStore:
         files = glob.glob(pattern)
         if not files:
             return []
-        escaped = pattern.replace("\\", "/")
+        files_sql = ", ".join(f"'{f}'" for f in files)
         query = f"""
-            SELECT * FROM read_parquet('{escaped}')
+            SELECT * FROM read_parquet([{files_sql}])
             WHERE timestamp >= '{start.isoformat()}'
               AND timestamp <= '{end.isoformat()}'
             ORDER BY timestamp
@@ -60,4 +61,7 @@ class DuckDBStore:
             low=float(row["low"]),
             close=float(row["close"]),
             volume=float(row["volume"]),
-        ) for _, row in df.iterrows()]
+        ) for row in df.to_dict("records")]
+
+    def close(self):
+        self._conn.close()
