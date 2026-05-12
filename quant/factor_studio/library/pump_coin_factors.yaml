@@ -1,0 +1,48 @@
+strategy: pump_coin_detector
+version: 1
+factors:
+  - name: f_funding_pressure
+    economic_rationale: >
+      Extreme negative funding rate means crowded shorts.
+      When spot starts pumping, shorts get squeezed — fuel for continuation.
+    formula: zscore(funding_rate, window=720) * -1
+    params:
+      window: 720
+      timeframe: 15m
+    category: derivatives
+
+  - name: f_oi_surge
+    economic_rationale: >
+      Open interest spike alongside price pump = levered chase.
+      Indicates strong speculative interest backing the move.
+    formula: oi_change_20 / oi_std_20
+    params:
+      lookback: 20
+    category: derivatives
+
+  - name: f_momentum_20
+    economic_rationale: >
+      Recent price trend strength. Strong momentum after initial pump
+      suggests continuation rather than dump.
+    formula: returns_20
+    params:
+      window: 20
+    category: momentum
+
+  - name: f_volume_climax
+    economic_rationale: >
+      Volume drying up after initial pump = retail exhausted.
+      Volume staying high = institutional interest, continuation more likely.
+    formula: -1 * (volume_ratio - 1)
+    params: {}
+    category: volume
+
+  - name: f_volatility_regime
+    economic_rationale: >
+      Abnormal vol expansion vs historical baseline signals regime shift.
+      Pump coins often enter high-vol regime before major moves.
+    formula: volatility_20 / volatility_50 - 1
+    params:
+      short_window: 20
+      long_window: 50
+    category: volatility
