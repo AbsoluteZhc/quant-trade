@@ -2,8 +2,8 @@
 import sys, os
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
 import pytest
-import tempfile
 import pandas as pd
+from dataclasses import asdict
 from datetime import datetime, timedelta
 from data_hub.collectors.market import MarketCollector
 from data_hub.pipeline.cleaner import Cleaner
@@ -17,7 +17,7 @@ from contracts import FactorValue
 
 
 @pytest.mark.slow
-def test_e2e_data_to_signal():
+def test_e2e_data_to_signal(tmp_path):
     """End-to-end: fetch live data → clean → features → factor → signal → risk gate."""
     # 1. Fetch data
     collector = MarketCollector(exchange="binance")
@@ -40,13 +40,13 @@ def test_e2e_data_to_signal():
     assert vresult["status"] in ("pass", "warn")
 
     # 3. Store
-    store = DuckDBStore(data_dir=tempfile.mkdtemp())
+    store = DuckDBStore(data_dir=str(tmp_path))
     store.write_ohlcv(cleaned, "BTC/USDT", "1h", start)
     stored = store.read_ohlcv("BTC/USDT", "1h", start, end)
     assert len(stored) >= len(cleaned) * 0.9
 
     # 4. Features
-    df = pd.DataFrame([r.__dict__ for r in stored])
+    df = pd.DataFrame([asdict(r) for r in stored])
     features = compute_features(df)
     assert "sma_20" in features.columns
 
