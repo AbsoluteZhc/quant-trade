@@ -1,4 +1,5 @@
 """factor_studio/evaluation/evaluator.py"""
+import warnings
 import pandas as pd
 from contracts import FactorValue
 
@@ -7,7 +8,13 @@ class FactorEvaluator:
     def compute_ic(self, factor_values: list[FactorValue], forward_returns: pd.Series) -> float:
         """Pearson correlation between factor value and forward returns."""
         fv_series = pd.Series([fv.value for fv in factor_values])
-        return fv_series.corr(forward_returns)
+        ic = fv_series.corr(forward_returns)
+        if pd.isna(ic):
+            raise ValueError("IC is NaN — check for all-NaN factor values or forward returns")
+        note = self._sample_size_note(len(factor_values))
+        if "caution" in note:
+            warnings.warn(note)
+        return ic
 
     def compute_rank_ic(self, factor_values: list[FactorValue], forward_returns: pd.Series) -> float:
         """Spearman (rank) correlation."""

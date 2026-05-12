@@ -4,9 +4,10 @@ from contracts import Signal, FactorValue
 
 
 class SignalGenerator:
-    def __init__(self, weights: dict[str, float], min_strength: float = 0.5):
+    def __init__(self, weights: dict[str, float], min_strength: float = 0.5, timeframe: str = "15m"):
         self.weights = weights
         self.min_strength = min_strength
+        self.timeframe = timeframe
 
     def generate(self, factor_values: list[FactorValue], strategy: str) -> list[Signal]:
         """IC-weighted linear combination → trading signals."""
@@ -15,7 +16,7 @@ class SignalGenerator:
             return []
 
         pivot = df.pivot_table(
-            index=["timestamp", "symbol"], columns="factor_name", values="value"
+            index=["timestamp", "symbol"], columns="factor_name", values="value", aggfunc="last"
         ).reset_index()
 
         signals = []
@@ -28,6 +29,10 @@ class SignalGenerator:
                     strength += weight * float(row[fname])
                     weight_sum += weight
                     factors_used[fname] = float(row[fname])
+            if not factors_used:
+                import warnings
+                warnings.warn(f"No matching factors found for {row['symbol']} at {row['timestamp']}. Check weights keys.")
+                continue
             if weight_sum > 0:
                 strength = strength / weight_sum
 
@@ -48,6 +53,6 @@ class SignalGenerator:
                 position=1.0 if signal_direction == "BUY" else 0.0,
                 strategy=strategy,
                 factors=factors_used,
-                metadata={"timeframe": "15m", "expires_at": ""}
+                metadata={"timeframe": self.timeframe, "expires_at": ""}
             ))
         return signals
