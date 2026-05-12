@@ -45,4 +45,5 @@ class SignalReceiver:
                             continue
 
         self.ready_file.unlink(missing_ok=True)
+        self._consumed_ids.update(s["signal_id"] for s in signals if s.get("signal_id"))
         return signals
