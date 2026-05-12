@@ -7,14 +7,17 @@ from contracts import FactorDefinition
 class FactorLoader:
     def __init__(self, library_dir: str = None):
         if library_dir is None:
-            library_dir = os.path.join(os.path.dirname(__file__))
+            library_dir = os.path.dirname(os.path.abspath(__file__))
         self.library_dir = library_dir
 
     def load(self, strategy_name: str) -> list[FactorDefinition]:
         """Load factor definitions from YAML file for a strategy."""
         path = os.path.join(self.library_dir, f"{strategy_name}.yaml")
-        with open(path) as f:
-            data = yaml.safe_load(f)
+        try:
+            with open(path) as f:
+                data = yaml.safe_load(f)
+        except FileNotFoundError:
+            raise FileNotFoundError(f"Strategy file not found: {path}")
         return [
             FactorDefinition(
                 name=item["name"],
@@ -37,6 +40,7 @@ class FactorLoader:
         for f in factors:
             if not f.name:
                 errors.append("Factor has empty name")
+                continue
             if f.name in names:
                 errors.append(f"Duplicate factor name: {f.name}")
             names.add(f.name)
