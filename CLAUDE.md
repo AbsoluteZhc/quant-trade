@@ -86,7 +86,9 @@ quant/
 - Interface contracts in `contracts.py` define all data shapes.
 
 ## Completed Modules
-_(None yet — Phase 1.1 starting)_
+- Task 1: `quant/contracts.py` — all interface definitions (OHLCVRow, DerivativesRow, NetflowRow, FactorDefinition, FactorValue, Signal, DataStoreProtocol)
+- Task 2: `quant/data_hub/collectors/market.py` — MarketCollector (ccxt OHLCV + derivatives + netflow stub)
+- Task 3: `quant/data_hub/pipeline/cleaner.py` + `validator.py` — dedup, gap fill, outlier flag, schema validation
 
 ## Next Module
-Phase 1.1: Market Collector (`data_hub/collectors/market.py`) — ccxt-based OHLCV + derivatives data puller
+Task 4: `quant/data_hub/pipeline/store.py` — DuckDBStore (Parquet date-partitioned storage)
