@@ -1,0 +1,13 @@
+dedup:
+  method: keep_last
+missing:
+  method: forward_fill
+  max_fill_gap: 5
+outlier:
+  method: flag_not_drop
+  sigma: 6
+validation:
+  price_positive: true
+  volume_non_negative: true
+  timestamp_monotonic: true
+  ohlc_consistent: true
