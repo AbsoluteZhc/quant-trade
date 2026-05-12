@@ -21,15 +21,27 @@ class Cleaner:
         if self.dedup_method == "keep_last":
             df = pd.DataFrame([r.__dict__ for r in rows])
             df = df.drop_duplicates(subset=["timestamp"], keep="last")
-            return [type(rows[0])(**row) for _, row in df.iterrows()]
+            result = []
+            for _, row in df.iterrows():
+                kwargs = {k: row[k] for k in type(rows[0]).__dataclass_fields__}
+                if hasattr(kwargs["timestamp"], "to_pydatetime"):
+                    kwargs["timestamp"] = kwargs["timestamp"].to_pydatetime()
+                result.append(type(rows[0])(**kwargs))
+            return result
         return rows
+
+    def _tf_to_timedelta(self, timeframe: str) -> pd.Timedelta:
+        unit_map = {"m": "min", "h": "h", "d": "D"}
+        n = int(timeframe[:-1])
+        unit = unit_map[timeframe[-1]]
+        return pd.Timedelta(n, unit=unit)
 
     def _fill_gaps(self, rows):
         if not rows:
             return rows
         cls = type(rows[0])
         rows.sort(key=lambda r: r.timestamp)
-        expected_tf = pd.Timedelta(rows[-1].timeframe.replace("m", "min").replace("h", "hour").replace("d", "day"))
+        expected_tf = self._tf_to_timedelta(rows[0].timeframe)
         filled = [rows[0]]
         for i in range(1, len(rows)):
             prev_ts = filled[-1].timestamp

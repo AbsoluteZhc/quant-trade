@@ -4,10 +4,11 @@ from contracts import OHLCVRow
 
 class Validator:
     def __init__(self, config: dict):
-        self.price_positive = config.get("price_positive", True)
-        self.volume_non_negative = config.get("volume_non_negative", True)
-        self.timestamp_monotonic = config.get("timestamp_monotonic", True)
-        self.ohlc_consistent = config.get("ohlc_consistent", True)
+        cfg = config.get("validation", config)
+        self.price_positive = cfg.get("price_positive", True)
+        self.volume_non_negative = cfg.get("volume_non_negative", True)
+        self.timestamp_monotonic = cfg.get("timestamp_monotonic", True)
+        self.ohlc_consistent = cfg.get("ohlc_consistent", True)
 
     def validate(self, rows: list[OHLCVRow]) -> dict:
         """Returns {status: 'pass'|'warn'|'fail', errors: [...], warnings: [...]}"""
