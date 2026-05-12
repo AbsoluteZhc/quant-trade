@@ -1,4 +1,5 @@
 """risk_gate/gate.py"""
+import copy
 import os
 import yaml
 from dataclasses import dataclass
@@ -25,8 +26,9 @@ class RiskGate:
     """
 
     def __init__(self, config_path: str):
+        config_path = os.path.abspath(config_path)
         with open(config_path) as f:
-            self.config = yaml.safe_load(f)
+            self.config = copy.deepcopy(yaml.safe_load(f))
         self._healthy = True
         self._last_signal_time: dict[str, datetime] = {}
 
@@ -34,6 +36,8 @@ class RiskGate:
         # Layer 0: Structural safety
         if not self._healthy:
             return GateResult(False, "Risk Gate unhealthy — fail-closed", signal.signal_id)
+
+        now = datetime.utcnow()
 
         # Layer 1: Configurable rules
         filters = self.config["signal_filters"]
@@ -52,7 +56,7 @@ class RiskGate:
         # Cooldown (per symbol + direction)
         key = f"{signal.symbol}:{signal.signal}"
         if key in self._last_signal_time:
-            elapsed = (datetime.utcnow() - self._last_signal_time[key]).total_seconds()
+            elapsed = (now - self._last_signal_time[key]).total_seconds()
             if elapsed < filters["cooldown_seconds"]:
                 return GateResult(False,
                     f"Cooldown active: {elapsed:.0f}s elapsed, need {filters['cooldown_seconds']}s",
@@ -61,5 +65,5 @@ class RiskGate:
         # Layer 2: Anomaly detection (all optional, default off)
 
         # Pass
-        self._last_signal_time[key] = datetime.utcnow()
+        self._last_signal_time[key] = now
         return GateResult(True, "PASS", signal.signal_id)
