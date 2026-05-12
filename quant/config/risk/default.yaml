@@ -1,0 +1,22 @@
+layer1:
+  max_position_pct: 0.10
+  max_total_exposure: 2.0
+  daily_loss_cap: 0.05
+  max_drawdown: 0.40
+  min_margin_ratio: 1.5
+
+signal_filters:
+  min_strength: 0.65
+  cooldown_seconds: 900
+  blacklist: []
+
+factor_adjustment:
+  max_weight_change: 0.1
+  cooldown_days: 14
+  min_samples_for_adjust: 30
+
+anomaly_detection:
+  signal_flood: {enabled: false, window_sec: 10, max_count: 30}
+  factor_outlier: {enabled: false, sigma: 6}
+  strength_surge: {enabled: false}
+  btc_volatility_pause: {enabled: false}
