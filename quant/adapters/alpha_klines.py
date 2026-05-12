@@ -40,7 +40,7 @@ class AlphaKlinesAdapter:
                 if not required.issubset(row.index) or row[list(required)].isna().any():
                     continue
                 rows.append(OHLCVRow(
-                    timestamp=pd.Timestamp(row["timestamp"]).to_pydatetime(),
+                    timestamp=pd.Timestamp(row["timestamp"], unit="ms").to_pydatetime(),
                     symbol=symbol.upper(),
                     exchange="binance_alpha",
                     timeframe=timeframe,

@@ -24,6 +24,9 @@ def test_adapt_standard_format():
     assert r.exchange == "binance_alpha"
     assert r.close == 1.72
     assert r.volume == 45000.0
+    import pandas as pd
+    expected_ts = pd.Timestamp(1765000000000, unit="ms").to_pydatetime()
+    assert r.timestamp == expected_ts
     errors = r.validate()
     assert len(errors) == 0
 
