@@ -1,0 +1,7 @@
+mode: dev
+exchange: binance
+symbols:
+  - BTC/USDT
+  - ETH/USDT
+  - SOL/USDT
+timeframe: 1h
