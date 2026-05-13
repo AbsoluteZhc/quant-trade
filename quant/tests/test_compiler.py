@@ -1,0 +1,98 @@
+"""test_compiler.py — factor formula string → callable that produces FactorValue rows."""
+import sys, os
+sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
+import pandas as pd
+import numpy as np
+from datetime import datetime, timedelta
+from contracts import FactorDefinition, FactorValue
+from factor_studio.library.compiler import FactorCompiler
+
+
+def _frame(n=50):
+    idx = [datetime(2026, 5, 12) + timedelta(hours=i) for i in range(n)]
+    rng = np.random.default_rng(3)
+    return pd.DataFrame({
+        "timestamp": idx,
+        "symbol": ["BTC/USDT"] * n,
+        "close": 100 + np.cumsum(rng.standard_normal(n)),
+        "volume": rng.integers(100, 500, n).astype(float),
+        "funding_rate": rng.standard_normal(n) * 0.001,
+        "open_interest": rng.integers(1_000_000, 2_000_000, n).astype(float),
+        "returns_20": rng.standard_normal(n),
+        "volume_ratio": rng.uniform(0.5, 1.5, n),
+        "volatility_20": rng.uniform(0.01, 0.03, n),
+        "volatility_50": rng.uniform(0.01, 0.03, n),
+    })
+
+
+def test_zscore_formula_compiles():
+    fd = FactorDefinition(
+        name="f_funding_pressure",
+        economic_rationale="…",
+        formula="zscore(funding_rate, window=720) * -1",
+        params={"window": 20},  # override the 720 for test (params take precedence)
+        category="derivatives",
+    )
+    compiler = FactorCompiler()
+    fn = compiler.compile(fd)
+    df = _frame()
+    values = fn(df)
+    assert isinstance(values, list)
+    assert all(isinstance(v, FactorValue) for v in values)
+    assert len(values) == len(df)
+    assert values[0].factor_name == "f_funding_pressure"
+
+
+def test_pass_through_column_formula():
+    fd = FactorDefinition(
+        name="f_momentum_20", economic_rationale="…",
+        formula="returns_20", params={"window": 20}, category="momentum",
+    )
+    fn = FactorCompiler().compile(fd)
+    out = fn(_frame())
+    assert len(out) == 50
+    assert out[10].value == _frame()["returns_20"].iloc[10] or pd.isna(out[10].value)
+
+
+def test_ratio_formula():
+    fd = FactorDefinition(
+        name="f_volatility_regime", economic_rationale="…",
+        formula="volatility_20 / volatility_50 - 1",
+        params={}, category="volatility",
+    )
+    fn = FactorCompiler().compile(fd)
+    out = fn(_frame())
+    assert len(out) == 50
+
+
+def test_unsafe_formula_rejected():
+    fd = FactorDefinition(
+        name="f_bad", economic_rationale="…",
+        formula="__import__('os').system('rm -rf /')",
+        params={}, category="momentum",
+    )
+    compiler = FactorCompiler()
+    try:
+        compiler.compile(fd)
+    except ValueError as e:
+        assert "unsafe" in str(e).lower() or "disallowed" in str(e).lower()
+    else:
+        raise AssertionError("expected compiler to reject unsafe formula")
+
+
+def test_compile_library_runs_all_pump_coin_factors():
+    from factor_studio.library.loader import FactorLoader
+    loader = FactorLoader()
+    factors = loader.load("pump_coin_factors")
+    compiler = FactorCompiler()
+    df = _frame()
+    results: dict[str, list[FactorValue]] = {}
+    for fd in factors:
+        fn = compiler.compile(fd)
+        results[fd.name] = fn(df)
+    assert set(results.keys()) == {
+        "f_funding_pressure", "f_oi_surge", "f_momentum_20",
+        "f_volume_climax", "f_volatility_regime",
+    }
+    for name, vs in results.items():
+        assert len(vs) == 50, f"{name} produced {len(vs)} rows"

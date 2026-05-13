@@ -15,7 +15,7 @@ factors:
     economic_rationale: >
       Open interest spike alongside price pump = levered chase.
       Indicates strong speculative interest backing the move.
-    formula: oi_change_20 / oi_std_20
+    formula: oi_change(open_interest, window=20) / oi_std(open_interest, window=20)
     params:
       lookback: 20
     category: derivatives
