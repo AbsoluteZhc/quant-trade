@@ -3,3 +3,5 @@ __pycache__/
 *.pyc
 .worktrees/
 tools/output
+a.md
+user_data
