@@ -1,5 +1,6 @@
 """factor_studio/evaluation/evaluator.py"""
 import warnings
+import numpy as np
 import pandas as pd
 from contracts import FactorValue
 
@@ -38,3 +39,24 @@ class FactorEvaluator:
         if n < min_samples:
             return f"n={n} — insufficient sample (min {min_samples}), proceed with caution"
         return f"n={n} — adequate sample"
+
+    def compute_ir(self, periods: list[tuple[list[FactorValue], pd.Series]]) -> float:
+        """Information Ratio = mean(IC across periods) / stddev(IC across periods).
+
+        Input: list of (factor_values, forward_returns) per period.
+        """
+        if len(periods) < 2:
+            raise ValueError("IR requires at least 2 periods")
+        ics = []
+        for fvs, rets in periods:
+            fv_series = pd.Series([fv.value for fv in fvs])
+            ic = fv_series.corr(rets)
+            if pd.notna(ic):
+                ics.append(ic)
+        if len(ics) < 2:
+            raise ValueError("IR requires at least 2 valid IC periods (got <2 non-NaN)")
+        mean = float(np.mean(ics))
+        std = float(np.std(ics, ddof=1))
+        if std < 1e-12:
+            return float("inf") if mean > 0 else float("-inf") if mean < 0 else 0.0
+        return mean / std
