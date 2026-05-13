@@ -89,7 +89,9 @@ class Signal:
     signal_id: str = field(default_factory=lambda: str(uuid.uuid4()))
     timestamp: datetime = field(default_factory=lambda: datetime.now(timezone.utc))
     symbol: str = ""
-    signal: str = ""        # "BUY" | "SELL" | "CLOSE"
+    signal: str = ""        # Spot:    "BUY" | "SELL" | "CLOSE"
+                             # Futures: "OPEN_LONG" | "CLOSE_LONG" | "OPEN_SHORT" | "CLOSE_SHORT"
+                             # BUY = OPEN_LONG, SELL = CLOSE_LONG (spot alias, backward-compat)
     strength: float = 0.0   # 0.0–1.0
     position: float = 0.0   # Target position (0.0 = close all)
     stop_loss: Optional[float] = None

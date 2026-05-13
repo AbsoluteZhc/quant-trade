@@ -47,7 +47,6 @@ def test_signal_receiver_populates_entry_signal_from_jsonl():
     import json, tempfile
     import pandas as pd
     from pathlib import Path
-    from datetime import datetime, timezone
 
     with tempfile.TemporaryDirectory() as tmpdir:
         signal_file = Path(tmpdir) / "signal.jsonl"
@@ -74,3 +73,76 @@ def test_signal_receiver_populates_entry_signal_from_jsonl():
         })
         out = strategy.populate_indicators(df, {"pair": "BTC/USDT"})
         assert list(out["enter_signal"]) == [0, 1, 0]
+        assert list(out["enter_short_signal"]) == [0, 0, 0]
+
+
+def test_signal_receiver_futures_open_short():
+    """OPEN_SHORT signal routes to enter_short_signal column."""
+    import sys, os
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
+    from trading.strategies.signal_receiver import SignalReceiver
+    import json, tempfile
+    import pandas as pd
+    from pathlib import Path
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        signal_file = Path(tmpdir) / "signal.jsonl"
+        ts = "2026-04-15T10:00:00+00:00"
+        signal_file.write_text(json.dumps({
+            "signal_id": "test-2", "timestamp": ts, "symbol": "BTC/USDT:USDT",
+            "signal": "OPEN_SHORT", "strength": 0.75, "position": -1.0,
+            "strategy": "t", "factors": {}, "metadata": {"timeframe": "15m"},
+        }) + "\n")
+
+        strategy = SignalReceiver.__new__(SignalReceiver)
+        strategy._signals_by_ts = {}
+        strategy._loaded = False
+        strategy.signal_file = signal_file
+        strategy.ready_file = signal_file.parent / "signal.ready"
+
+        df = pd.DataFrame({
+            "date": pd.to_datetime(
+                ["2026-04-15T09:45:00", "2026-04-15T10:00:00", "2026-04-15T10:15:00"],
+                utc=True),
+            "open": [1, 1, 1], "high": [1, 1, 1], "low": [1, 1, 1],
+            "close": [1, 1, 1], "volume": [1, 1, 1],
+        })
+        out = strategy.populate_indicators(df, {"pair": "BTC/USDT:USDT"})
+        assert list(out["enter_signal"]) == [0, 0, 0]
+        assert list(out["enter_short_signal"]) == [0, 1, 0]
+
+
+def test_signal_receiver_futures_close_short():
+    """CLOSE_SHORT signal routes to exit_short_signal column."""
+    import sys, os
+    sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
+    from trading.strategies.signal_receiver import SignalReceiver
+    import json, tempfile
+    import pandas as pd
+    from pathlib import Path
+
+    with tempfile.TemporaryDirectory() as tmpdir:
+        signal_file = Path(tmpdir) / "signal.jsonl"
+        ts = "2026-04-15T10:00:00+00:00"
+        signal_file.write_text(json.dumps({
+            "signal_id": "test-3", "timestamp": ts, "symbol": "BTC/USDT:USDT",
+            "signal": "CLOSE_SHORT", "strength": 0.7, "position": 0.0,
+            "strategy": "t", "factors": {}, "metadata": {"timeframe": "15m"},
+        }) + "\n")
+
+        strategy = SignalReceiver.__new__(SignalReceiver)
+        strategy._signals_by_ts = {}
+        strategy._loaded = False
+        strategy.signal_file = signal_file
+        strategy.ready_file = signal_file.parent / "signal.ready"
+
+        df = pd.DataFrame({
+            "date": pd.to_datetime(
+                ["2026-04-15T09:45:00", "2026-04-15T10:00:00", "2026-04-15T10:15:00"],
+                utc=True),
+            "open": [1, 1, 1], "high": [1, 1, 1], "low": [1, 1, 1],
+            "close": [1, 1, 1], "volume": [1, 1, 1],
+        })
+        out = strategy.populate_indicators(df, {"pair": "BTC/USDT:USDT"})
+        assert list(out["exit_short_signal"]) == [0, 1, 0]
+        assert list(out["exit_signal"]) == [0, 0, 0]

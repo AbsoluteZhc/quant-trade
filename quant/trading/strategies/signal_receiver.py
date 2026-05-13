@@ -1,4 +1,11 @@
-"""trading/strategies/signal_receiver.py — freqtrade IStrategy driven by JSONL signal bus."""
+"""trading/strategies/signal_receiver.py — freqtrade IStrategy driven by JSONL signal bus.
+
+Signal routing:
+  Spot:    BUY → enter_long | SELL/CLOSE → exit_long
+  Futures: OPEN_LONG → enter_long | CLOSE_LONG/CLOSE → exit_long
+           OPEN_SHORT → enter_short | CLOSE_SHORT → exit_short
+  BUY/SELL are spot aliases and work in both modes for backward compatibility.
+"""
 from pathlib import Path
 import json
 from typing import Dict
@@ -17,7 +24,7 @@ class SignalReceiver(IStrategy):
     """Execution shell. All logic lives upstream; this only reads JSONL signals."""
 
     timeframe = "15m"
-    can_short = False
+    can_short = True
     process_only_new_candles = True
     use_exit_signal = True
     stoploss = -0.10
@@ -57,6 +64,8 @@ class SignalReceiver(IStrategy):
         self._load_all_signals()
         dataframe["enter_signal"] = 0
         dataframe["exit_signal"] = 0
+        dataframe["enter_short_signal"] = 0
+        dataframe["exit_short_signal"] = 0
         sym = metadata["pair"]
         for i, ts in enumerate(dataframe["date"]):
             key = pd.Timestamp(ts).tz_convert("UTC").isoformat() if pd.Timestamp(ts).tz is not None \
@@ -64,16 +73,23 @@ class SignalReceiver(IStrategy):
             for sig in self._signals_by_ts.get(key, []):
                 if sig["symbol"] != sym:
                     continue
-                if sig["signal"] == "BUY":
+                action = sig["signal"]
+                if action in ("BUY", "OPEN_LONG"):
                     dataframe.at[i, "enter_signal"] = 1
-                elif sig["signal"] in ("SELL", "CLOSE"):
+                elif action in ("SELL", "CLOSE_LONG", "CLOSE"):
                     dataframe.at[i, "exit_signal"] = 1
+                elif action == "OPEN_SHORT":
+                    dataframe.at[i, "enter_short_signal"] = 1
+                elif action == "CLOSE_SHORT":
+                    dataframe.at[i, "exit_short_signal"] = 1
         return dataframe
 
     def populate_entry_trend(self, dataframe: DataFrame, metadata: dict) -> DataFrame:
         dataframe.loc[dataframe["enter_signal"] == 1, "enter_long"] = 1
+        dataframe.loc[dataframe["enter_short_signal"] == 1, "enter_short"] = 1
         return dataframe
 
     def populate_exit_trend(self, dataframe: DataFrame, metadata: dict) -> DataFrame:
         dataframe.loc[dataframe["exit_signal"] == 1, "exit_long"] = 1
+        dataframe.loc[dataframe["exit_short_signal"] == 1, "exit_short"] = 1
         return dataframe
