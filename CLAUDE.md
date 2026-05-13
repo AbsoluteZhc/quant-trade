@@ -100,5 +100,31 @@ quant/
 - Task 10: `quant/adapters/alpha_klines.py` — BN Alpha thin adapter
 - Task 11: `Makefile` + `quant/tests/test_e2e_backtest.py` — E2E pipeline verified
 
+**Phase 2 Core COMPLETE** — all 11 tasks done, 55 tests passing, freqtrade backtest verified.
+
+- Task 1: `conda env freqtrade` (Python 3.11.15, freqtrade 2026.4) + `requirements-phase2.txt`
+- Task 2: derivatives history pipeline — `fetch_funding_rate_history`, `fetch_open_interest_history`, `write/read_derivatives` in DuckDBStore
+- Task 3: YAML-driven features — `config/features/default.yaml` + `config_loader.py`, `compute_features` config-driven
+- Task 4: factor formula compiler — AST-guarded `FactorCompiler`, whitelist + sign翻转, `pump_coin_factors.yaml` f_oi_surge formula fixed
+- Task 5: Evaluator IR — `compute_ir` across periods
+- Task 6: Evaluator decay — `factor_studio/evaluation/decay.py`, IC by horizon
+- Task 7: Evaluator stability — `factor_studio/evaluation/stability.py`, rolling IC stats
+- Task 8: Evaluator multi-regime — `compute_multi_regime_ic` (bull/ranging/bear)
+- Task 9: Walk-forward backtester — `factor_studio/backtest/walk_forward.py` + `replay_writer.py`, timestamped JSONL output
+- Task 10: freqtrade integration — `SignalReceiver` inherits `IStrategy`, spot mode (`can_short=False`), backtest verified
+- Task 11: CLAUDE.md + memory updated
+
+**Key decisions made in Phase 2 Core:**
+- IC weight: `abs(IC)` as weight + `sign(IC)` to flip factor direction (not raw IC)
+- Walk-forward step = test_window (non-overlapping, statistically clean); YAML-configurable
+- Signal files: timestamped `signals_YYYYMMDD_HHMMSS.jsonl` (not overwrite)
+- freqtrade: spot mode only for now; futures needs `trading_mode: futures` + `can_short=True`
+- Human-in-the-loop alerts: Feishu (Lark) webhook, NOT Telegram
+
 ## Next Module
-Phase 2: Factor Engine — full evaluator (IR, decay, stability), auto mining, Factor Manager dashboard
+Phase 2 Extensions — pick one (each gets its own plan in `docs/superpowers/plans/`):
+- Auto Mining Engine (gplearn + LightGBM candidate generator)
+- Factor Manager Streamlit dashboard
+- Feishu (Lark) human-in-the-loop bot (user provides webhook URL)
+- Paper trading live mode
+- P1/P2 data sources (stablecoin, TVL, listings, Twitter, vesting)
