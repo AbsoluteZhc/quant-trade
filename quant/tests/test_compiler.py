@@ -80,6 +80,37 @@ def test_unsafe_formula_rejected():
         raise AssertionError("expected compiler to reject unsafe formula")
 
 
+def test_unknown_function_rejected_by_ast_walk():
+    """Formula with no dunders bypasses the string check → AST walk must catch it."""
+    fd = FactorDefinition(
+        name="f_bad_call", economic_rationale="…",
+        formula="bogus_fn(close)",
+        params={}, category="momentum",
+    )
+    try:
+        FactorCompiler().compile(fd)
+    except ValueError as e:
+        msg = str(e).lower()
+        assert "unknown function" in msg and "bogus_fn" in msg
+    else:
+        raise AssertionError("expected ValueError for non-whitelisted function")
+
+
+def test_attribute_access_rejected_by_ast_walk():
+    """`close.values` has no dunder but must be rejected via ast.Attribute."""
+    fd = FactorDefinition(
+        name="f_bad_attr", economic_rationale="…",
+        formula="close.values",
+        params={}, category="momentum",
+    )
+    try:
+        FactorCompiler().compile(fd)
+    except ValueError as e:
+        assert "disallowed" in str(e).lower() and "attribute" in str(e).lower()
+    else:
+        raise AssertionError("expected ValueError for attribute access")
+
+
 def test_compile_library_runs_all_pump_coin_factors():
     from factor_studio.library.loader import FactorLoader
     loader = FactorLoader()
