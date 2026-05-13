@@ -1,0 +1,6 @@
+train_window_bars: 500
+test_window_bars: 100
+step_bars: 100
+min_strength: 0.3
+timeframe: 15m
+strategy: pump_coin_detector
