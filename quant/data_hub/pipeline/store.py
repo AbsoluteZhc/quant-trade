@@ -63,5 +63,46 @@ class DuckDBStore:
             volume=float(row["volume"]),
         ) for row in df.to_dict("records")]
 
+    def _parquet_path_derivatives(self, symbol: str, date: datetime) -> str:
+        sym = self._safe_symbol(symbol)
+        dirpath = os.path.join(self.data_dir, sym, "derivatives")
+        os.makedirs(dirpath, exist_ok=True)
+        return os.path.join(dirpath, f"{date.strftime('%Y-%m-%d')}.parquet")
+
+    def write_derivatives(self, rows: list[DerivativesRow], symbol: str, date: datetime):
+        df = pd.DataFrame([asdict(r) for r in rows])
+        if df.empty:
+            return
+        path = self._parquet_path_derivatives(symbol, date)
+        if os.path.exists(path):
+            existing = pd.read_parquet(path)
+            df = pd.concat([existing, df]).drop_duplicates(subset=["timestamp"], keep="last")
+        df = df.sort_values("timestamp")
+        df.to_parquet(path, index=False)
+
+    def read_derivatives(self, symbol: str, start: datetime, end: datetime) -> list[DerivativesRow]:
+        sym = self._safe_symbol(symbol)
+        pattern = os.path.join(self.data_dir, sym, "derivatives", "*.parquet")
+        files = glob.glob(pattern)
+        if not files:
+            return []
+        files_sql = ", ".join(f"'{f}'" for f in files)
+        query = f"""
+            SELECT * FROM read_parquet([{files_sql}])
+            WHERE timestamp >= '{start.isoformat()}'
+              AND timestamp <= '{end.isoformat()}'
+            ORDER BY timestamp
+        """
+        df = self._conn.execute(query).fetchdf()
+        if df.empty:
+            return []
+        return [DerivativesRow(
+            timestamp=row["timestamp"].to_pydatetime() if hasattr(row["timestamp"], "to_pydatetime") else row["timestamp"],
+            symbol=row["symbol"],
+            exchange=row["exchange"],
+            funding_rate=float(row["funding_rate"]),
+            open_interest=float(row["open_interest"]),
+        ) for row in df.to_dict("records")]
+
     def close(self):
         self._conn.close()
