@@ -60,3 +60,38 @@ class FactorEvaluator:
         if std < 1e-12:
             return float("inf") if mean > 0 else float("-inf") if mean < 0 else 0.0
         return mean / std
+
+    def compute_multi_regime_ic(
+        self,
+        factor_values: list[FactorValue],
+        forward_returns: pd.Series,
+        prices: pd.Series,
+        regime_window: int = 30,
+    ) -> dict:
+        """Split samples by regime (bull/ranging/bear via N-bar return tertile) and compute IC per bucket.
+
+        regime_window: bars of past return used to classify current bar.
+        """
+        n = len(factor_values)
+        if n <= regime_window:
+            raise ValueError(f"need n > regime_window ({n} <= {regime_window})")
+        past_ret = prices.pct_change(regime_window).reset_index(drop=True)
+        valid = past_ret.dropna()
+        if len(valid) < 30:
+            raise ValueError(f"insufficient valid regime samples: {len(valid)}")
+        q_low, q_high = valid.quantile(0.33), valid.quantile(0.67)
+
+        fv = pd.Series([v.value for v in factor_values])
+        out: dict[str, dict] = {}
+        for label, mask in [
+            ("bear", past_ret <= q_low),
+            ("ranging", (past_ret > q_low) & (past_ret < q_high)),
+            ("bull", past_ret >= q_high),
+        ]:
+            m = mask.fillna(False)
+            if m.sum() < 5:
+                out[label] = {"ic": float("nan"), "n": int(m.sum())}
+                continue
+            ic = fv[m].corr(forward_returns[m])
+            out[label] = {"ic": float(ic) if pd.notna(ic) else float("nan"), "n": int(m.sum())}
+        return out
