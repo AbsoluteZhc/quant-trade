@@ -1,0 +1,54 @@
+features:
+  - name: returns_1
+    kind: pct_change
+    source: close
+    window: 1
+  - name: returns_5
+    kind: pct_change
+    source: close
+    window: 5
+  - name: returns_20
+    kind: pct_change
+    source: close
+    window: 20
+  - name: sma_20
+    kind: rolling_mean
+    source: close
+    window: 20
+  - name: sma_50
+    kind: rolling_mean
+    source: close
+    window: 50
+  - name: volatility_20
+    kind: rolling_std
+    source: returns_1
+    window: 20
+  - name: volatility_50
+    kind: rolling_std
+    source: returns_1
+    window: 50
+  - name: volume_sma_20
+    kind: rolling_mean
+    source: volume
+    window: 20
+  - name: volume_ratio
+    kind: ratio
+    numerator: volume
+    denominator: volume_sma_20
+  - name: high_20
+    kind: rolling_max
+    source: high
+    window: 20
+  - name: low_20
+    kind: rolling_min
+    source: low
+    window: 20
+  - name: price_position_20
+    kind: price_position
+    high_col: high_20
+    low_col: low_20
+    close_col: close
+  - name: zscore_returns_20
+    kind: rolling_zscore
+    source: returns_1
+    window: 20
