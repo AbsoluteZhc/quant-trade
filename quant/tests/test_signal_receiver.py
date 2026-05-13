@@ -39,43 +39,38 @@ def test_signal_jsonl_roundtrip():
                 assert "entry_price" not in loaded
 
 
-def test_signal_receiver_deduplication():
-    """Signals already consumed are not returned on second load."""
+def test_signal_receiver_populates_entry_signal_from_jsonl():
+    """Strategy reads JSONL and marks the matching bar with enter_signal=1."""
     import sys, os
     sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..'))
     from trading.strategies.signal_receiver import SignalReceiver
-    from contracts import Signal
     import json, tempfile
+    import pandas as pd
     from pathlib import Path
     from datetime import datetime, timezone
 
-    s = Signal(
-        timestamp=datetime.now(timezone.utc),
-        symbol="BTC/USDT", signal="BUY",
-        strength=0.75, position=1.0, strategy="test",
-    )
-    d = s.to_json()
-
     with tempfile.TemporaryDirectory() as tmpdir:
         signal_file = Path(tmpdir) / "signal.jsonl"
-        ready_file = Path(tmpdir) / "signal.ready"
+        signal_file.parent.mkdir(parents=True, exist_ok=True)
+        ts = "2026-04-15T10:00:00+00:00"
+        signal_file.write_text(json.dumps({
+            "signal_id": "test-1", "timestamp": ts, "symbol": "BTC/USDT",
+            "signal": "BUY", "strength": 0.8, "position": 1.0,
+            "strategy": "t", "factors": {}, "metadata": {"timeframe": "15m"},
+        }) + "\n")
 
-        config = {
-            "signal_file": str(signal_file),
-            "signal_ready_file": str(ready_file),
-        }
-        receiver = SignalReceiver(config=config)
+        strategy = SignalReceiver.__new__(SignalReceiver)
+        strategy._signals_by_ts = {}
+        strategy._loaded = False
+        strategy.signal_file = signal_file
+        strategy.ready_file = signal_file.parent / "signal.ready"
 
-        # First load
-        with open(signal_file, "w") as f:
-            f.write(json.dumps(d) + "\n")
-        ready_file.touch()
-        first = receiver._load_signals()
-        assert len(first) == 1
-
-        # Second load with same file — should return empty (already consumed)
-        with open(signal_file, "w") as f:
-            f.write(json.dumps(d) + "\n")
-        ready_file.touch()
-        second = receiver._load_signals()
-        assert len(second) == 0, "Already-consumed signal should not be returned again"
+        df = pd.DataFrame({
+            "date": pd.to_datetime(
+                ["2026-04-15T09:45:00", "2026-04-15T10:00:00", "2026-04-15T10:15:00"],
+                utc=True),
+            "open": [1, 1, 1], "high": [1, 1, 1], "low": [1, 1, 1],
+            "close": [1, 1, 1], "volume": [1, 1, 1],
+        })
+        out = strategy.populate_indicators(df, {"pair": "BTC/USDT"})
+        assert list(out["enter_signal"]) == [0, 1, 0]

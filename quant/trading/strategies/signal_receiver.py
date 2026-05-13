@@ -1,49 +1,79 @@
-"""trading/strategies/signal_receiver.py — Freqtrade strategy that reads external signals"""
+"""trading/strategies/signal_receiver.py — freqtrade IStrategy driven by JSONL signal bus."""
 from pathlib import Path
 import json
+from typing import Dict
+
+import pandas as pd
+from pandas import DataFrame
+
+try:
+    from freqtrade.strategy import IStrategy  # type: ignore
+except ImportError:
+    class IStrategy:  # pragma: no cover — test-only stub
+        pass
 
 
-class SignalReceiver:
-    """Reads signals from file, executes trades. All logic in factors, not here.
-
-    Note: Inherits from freqtrade IStrategy in live use. Defined as standalone
-    class here so the file can be imported and tested without freqtrade installed.
-    """
+class SignalReceiver(IStrategy):
+    """Execution shell. All logic lives upstream; this only reads JSONL signals."""
 
     timeframe = "15m"
-    can_short = True
+    can_short = False
     process_only_new_candles = True
     use_exit_signal = True
-
     stoploss = -0.10
     trailing_stop = True
     trailing_stop_positive = 0.02
     trailing_stop_positive_offset = 0.04
 
-    def __init__(self, config: dict = None) -> None:
-        config = config or {}
-        self.signal_file = Path(config.get("signal_file", "data/signals/signal.jsonl"))
-        self.ready_file = Path(config.get("signal_ready_file", "data/signals/signal.ready"))
-        self._consumed_ids: set[str] = set()
+    startup_candle_count: int = 0
+    minimal_roi = {"0": 100}  # disabled — we use explicit exits
 
-    def _load_signals(self) -> list[dict]:
-        """Read new signals from file. Uses .ready flag to avoid partial reads."""
-        signals = []
-        if not self.ready_file.exists():
-            return signals
+    signal_file = Path("user_data/signals/signal.jsonl")
+    ready_file = Path("user_data/signals/signal.ready")
 
-        if self.signal_file.exists():
-            with open(self.signal_file) as f:
-                for line in f:
-                    line = line.strip()
-                    if line:
-                        try:
-                            s = json.loads(line)
-                            if s.get("signal_id") not in self._consumed_ids:
-                                signals.append(s)
-                        except json.JSONDecodeError:
-                            continue
+    def __init__(self, config: dict | None = None) -> None:
+        if config is not None and hasattr(super(), "__init__"):
+            try:
+                super().__init__(config)
+            except TypeError:
+                pass
+        self._signals_by_ts: Dict[str, list[dict]] = {}
+        self._loaded = False
 
-        self.ready_file.unlink(missing_ok=True)
-        self._consumed_ids.update(s["signal_id"] for s in signals if s.get("signal_id"))
-        return signals
+    def _load_all_signals(self) -> None:
+        if self._loaded or not self.signal_file.exists():
+            return
+        with open(self.signal_file) as f:
+            for line in f:
+                line = line.strip()
+                if not line:
+                    continue
+                s = json.loads(line)
+                key = s["timestamp"]
+                self._signals_by_ts.setdefault(key, []).append(s)
+        self._loaded = True
+
+    def populate_indicators(self, dataframe: DataFrame, metadata: dict) -> DataFrame:
+        self._load_all_signals()
+        dataframe["enter_signal"] = 0
+        dataframe["exit_signal"] = 0
+        sym = metadata["pair"]
+        for i, ts in enumerate(dataframe["date"]):
+            key = pd.Timestamp(ts).tz_convert("UTC").isoformat() if pd.Timestamp(ts).tz is not None \
+                else pd.Timestamp(ts).tz_localize("UTC").isoformat()
+            for sig in self._signals_by_ts.get(key, []):
+                if sig["symbol"] != sym:
+                    continue
+                if sig["signal"] == "BUY":
+                    dataframe.at[i, "enter_signal"] = 1
+                elif sig["signal"] in ("SELL", "CLOSE"):
+                    dataframe.at[i, "exit_signal"] = 1
+        return dataframe
+
+    def populate_entry_trend(self, dataframe: DataFrame, metadata: dict) -> DataFrame:
+        dataframe.loc[dataframe["enter_signal"] == 1, "enter_long"] = 1
+        return dataframe
+
+    def populate_exit_trend(self, dataframe: DataFrame, metadata: dict) -> DataFrame:
+        dataframe.loc[dataframe["exit_signal"] == 1, "exit_long"] = 1
+        return dataframe
