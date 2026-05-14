@@ -103,3 +103,102 @@ class TestSaveLoadResult:
         files = list_backtest_results(output_dir=tmp_path)
         assert len(files) >= 1
         assert files[0].name.startswith("backtest_detail_")
+
+
+class TestPairSignals:
+    def test_basic_buy_sell_pair(self):
+        from dashboard_backtest import pair_signals_to_trades
+        ohlcv = [
+            {"timestamp": "2026-04-01T00:00:00", "open": 100, "high": 110, "low": 90, "close": 105, "volume": 50},
+            {"timestamp": "2026-04-01T00:15:00", "open": 105, "high": 115, "low": 95, "close": 110, "volume": 60},
+            {"timestamp": "2026-04-01T00:30:00", "open": 110, "high": 120, "low": 100, "close": 115, "volume": 70},
+        ]
+        signals = [
+            {"timestamp": "2026-04-01T00:00:00", "signal": "BUY", "strength": 0.7, "position": 1.0, "factors": {}},
+            {"timestamp": "2026-04-01T00:30:00", "signal": "SELL", "strength": 0.6, "position": 0.0, "factors": {}},
+        ]
+        trades = pair_signals_to_trades(signals, ohlcv)
+        assert len(trades) == 1
+        assert trades[0]["direction"] == "LONG"
+        assert trades[0]["pnl_pct"] == pytest.approx((115 - 105) / 105, abs=1e-4)
+
+    def test_short_trade(self):
+        from dashboard_backtest import pair_signals_to_trades
+        ohlcv = [
+            {"timestamp": "2026-04-01T00:00:00", "open": 100, "high": 110, "low": 90, "close": 105, "volume": 50},
+            {"timestamp": "2026-04-01T00:15:00", "open": 105, "high": 115, "low": 95, "close": 100, "volume": 60},
+        ]
+        signals = [
+            {"timestamp": "2026-04-01T00:00:00", "signal": "OPEN_SHORT", "strength": 0.8, "position": 1.0, "factors": {}},
+            {"timestamp": "2026-04-01T00:15:00", "signal": "CLOSE_SHORT", "strength": 0.5, "position": 0.0, "factors": {}},
+        ]
+        trades = pair_signals_to_trades(signals, ohlcv)
+        assert len(trades) == 1
+        assert trades[0]["direction"] == "SHORT"
+        assert trades[0]["pnl_pct"] == pytest.approx((105 - 100) / 105, abs=1e-4)
+
+    def test_consecutive_opens_close_previous(self):
+        from dashboard_backtest import pair_signals_to_trades
+        ohlcv = [
+            {"timestamp": "2026-04-01T00:00:00", "open": 100, "high": 110, "low": 90, "close": 100, "volume": 50},
+            {"timestamp": "2026-04-01T00:15:00", "open": 100, "high": 115, "low": 95, "close": 110, "volume": 60},
+            {"timestamp": "2026-04-01T00:30:00", "open": 110, "high": 120, "low": 100, "close": 120, "volume": 70},
+        ]
+        signals = [
+            {"timestamp": "2026-04-01T00:00:00", "signal": "BUY", "strength": 0.7, "position": 1.0, "factors": {}},
+            {"timestamp": "2026-04-01T00:15:00", "signal": "BUY", "strength": 0.8, "position": 1.0, "factors": {}},
+        ]
+        trades = pair_signals_to_trades(signals, ohlcv)
+        # First BUY closed at second BUY's timestamp, second BUY is trailing open
+        assert len(trades) == 2
+        assert trades[0]["pnl_pct"] is not None
+        assert trades[1]["pnl_pct"] is None  # trailing open
+
+    def test_trailing_open_has_no_pnl(self):
+        from dashboard_backtest import pair_signals_to_trades
+        ohlcv = [
+            {"timestamp": "2026-04-01T00:00:00", "open": 100, "high": 110, "low": 90, "close": 105, "volume": 50},
+        ]
+        signals = [
+            {"timestamp": "2026-04-01T00:00:00", "signal": "BUY", "strength": 0.7, "position": 1.0, "factors": {}},
+        ]
+        trades = pair_signals_to_trades(signals, ohlcv)
+        assert len(trades) == 1
+        assert trades[0]["exit_time"] is None
+        assert trades[0]["pnl_pct"] is None
+
+
+class TestStatistics:
+    def test_compute_statistics_basic(self):
+        from dashboard_backtest import compute_statistics
+        trades = [
+            {"pnl_pct": 0.05, "entry_time": "a", "exit_time": "b", "direction": "LONG",
+             "entry_strength": 0.7, "exit_strength": 0.5, "position": 1.0, "stake_amount": None},
+            {"pnl_pct": -0.02, "entry_time": "c", "exit_time": "d", "direction": "LONG",
+             "entry_strength": 0.6, "exit_strength": 0.4, "position": 1.0, "stake_amount": None},
+            {"pnl_pct": 0.03, "entry_time": "e", "exit_time": "f", "direction": "LONG",
+             "entry_strength": 0.8, "exit_strength": 0.3, "position": 1.0, "stake_amount": None},
+        ]
+        stats = compute_statistics(trades)
+        assert stats["total"] == 3
+        assert stats["win_rate"] == pytest.approx(2 / 3, abs=0.01)
+        assert stats["total_pnl"] == pytest.approx(0.06, abs=0.001)
+        assert stats["max_drawdown"] >= 0
+        assert stats["profit_factor"] > 0
+
+    def test_compute_statistics_empty(self):
+        from dashboard_backtest import compute_statistics
+        stats = compute_statistics([])
+        assert stats["total"] == 0
+        assert stats["win_rate"] == 0
+
+    def test_compute_statistics_ignores_open_trades(self):
+        from dashboard_backtest import compute_statistics
+        trades = [
+            {"pnl_pct": 0.05, "entry_time": "a", "exit_time": "b", "direction": "LONG",
+             "entry_strength": 0.7, "exit_strength": 0.5, "position": 1.0, "stake_amount": None},
+            {"pnl_pct": None, "entry_time": "c", "exit_time": None, "direction": "LONG",
+             "entry_strength": 0.6, "exit_strength": None, "position": 1.0, "stake_amount": None},
+        ]
+        stats = compute_statistics(trades)
+        assert stats["total"] == 1
