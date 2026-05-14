@@ -1,4 +1,4 @@
-.PHONY: dev research live test test-e2e test-freqtrade backtest walkforward clean
+.PHONY: dev research live test test-e2e test-freqtrade backtest walkforward clean paper-signals paper-trade paper-report
 
 dev:
 	PYTHONPATH=quant python -c "print('Dev mode: run data pulls + backtest')"
@@ -30,3 +30,15 @@ backtest:
 
 clean:
 	find quant/data -name "*.parquet" -delete 2>/dev/null || true
+
+paper-signals:
+	conda run -n freqtrade python tools/paper_trader.py --once
+
+paper-trade:
+	conda run -n freqtrade freqtrade trade \
+		--dry-run \
+		--config quant/trading/config/freqtrade_config_futures.json \
+		--strategy SignalReceiver
+
+paper-report:
+	conda run -n freqtrade python tools/paper_report.py

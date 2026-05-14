@@ -182,9 +182,11 @@ def generate_signals(df: pd.DataFrame, cfg: dict) -> list[Signal]:
     return passed
 
 
-def write_signals(signals: list[Signal], cfg: dict) -> None:
+def write_signals(signals: list[Signal], cfg: dict) -> Path:
     """Write signals to signal.jsonl + signal.ready (overwrite mode)."""
-    signals_dir = Path(PROJECT_ROOT) / cfg["signals_dir"]
+    signals_dir = Path(cfg.get("signals_dir", "user_data/signals"))
+    if not signals_dir.is_absolute():
+        signals_dir = PROJECT_ROOT / signals_dir
     signals_dir.mkdir(parents=True, exist_ok=True)
 
     jsonl_path = signals_dir / "signal.jsonl"
@@ -202,6 +204,7 @@ def write_signals(signals: list[Signal], cfg: dict) -> None:
     # Write ready flag
     ready_path.write_text(datetime.now(CST).isoformat())
     log(f"  Wrote {len(signals)} signals to {jsonl_path}")
+    return jsonl_path
 
 
 def tick(cfg: dict) -> None:
