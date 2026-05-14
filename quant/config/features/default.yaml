@@ -7,10 +7,18 @@ features:
     kind: pct_change
     source: close
     window: 5
+  - name: returns_10
+    kind: pct_change
+    source: close
+    window: 10
   - name: returns_20
     kind: pct_change
     source: close
     window: 20
+  - name: returns_30
+    kind: pct_change
+    source: close
+    window: 30
   - name: returns_60
     kind: pct_change
     source: close
@@ -39,6 +47,14 @@ features:
     kind: rolling_std
     source: returns_1
     window: 50
+  - name: volume_sma_5
+    kind: rolling_mean
+    source: volume
+    window: 5
+  - name: volume_sma_10
+    kind: rolling_mean
+    source: volume
+    window: 10
   - name: volume_sma_20
     kind: rolling_mean
     source: volume
@@ -100,3 +116,116 @@ features:
     kind: rolling_mean
     source: funding_rate
     window: 20
+  # === K-line pattern features ===
+  - name: kmid
+    kind: kmid
+    open_col: open
+    close_col: close
+  - name: klen
+    kind: klen
+    open_col: open
+    high_col: high
+    low_col: low
+  - name: kup
+    kind: kup
+    open_col: open
+    high_col: high
+    close_col: close
+  - name: klow
+    kind: klow
+    open_col: open
+    low_col: low
+    close_col: close
+  # === Trend features ===
+  - name: ema_12
+    kind: ema
+    source: close
+    window: 12
+  - name: ema_26
+    kind: ema
+    source: close
+    window: 26
+  - name: macd
+    kind: macd
+    source: close
+    fast: 12
+    slow: 26
+    signal: 9
+  - name: bias_5
+    kind: bias
+    source: close
+    window: 5
+  - name: bias_10
+    kind: bias
+    source: close
+    window: 10
+  - name: bias_20
+    kind: bias
+    source: close
+    window: 20
+  - name: bias_60
+    kind: bias
+    source: close
+    window: 60
+  # === Bollinger Band features ===
+  - name: bollinger_20
+    kind: bollinger
+    source: close
+    window: 20
+    n_std: 2
+    prefix: bb
+  # === Oscillator features ===
+  - name: rsi_6
+    kind: rsi
+    source: close
+    window: 6
+  - name: rsi_24
+    kind: rsi
+    source: close
+    window: 24
+  - name: wr_14
+    kind: wr
+    window: 14
+    high_col: high
+    low_col: low
+    close_col: close
+  - name: wr_24
+    kind: wr
+    window: 24
+    high_col: high
+    low_col: low
+    close_col: close
+  # === ADX features ===
+  - name: adx_14
+    kind: adx
+    window: 14
+    prefix: adx
+  # === Volatility features (additional windows) ===
+  - name: volatility_5
+    kind: rolling_std
+    source: returns_1
+    window: 5
+  - name: volatility_10
+    kind: rolling_std
+    source: returns_1
+    window: 10
+  - name: volatility_30
+    kind: rolling_std
+    source: returns_1
+    window: 30
+  # === Correlation features (additional windows) ===
+  - name: corr_close_volume_5
+    kind: rolling_corr
+    source_a: close
+    source_b: volume
+    window: 5
+  - name: corr_close_volume_10
+    kind: rolling_corr
+    source_a: close
+    source_b: volume
+    window: 10
+  - name: corr_close_volume_30
+    kind: rolling_corr
+    source_a: close
+    source_b: volume
+    window: 30

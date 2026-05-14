@@ -114,6 +114,16 @@ quant/
 - Task 10: freqtrade integration — `SignalReceiver` inherits `IStrategy`, spot mode (`can_short=False`), backtest verified
 - Task 11: CLAUDE.md + memory updated
 
+**Phase 2 Extensions — Factor Warehouse COMPLETE** — 2026-05-14
+
+- `master_factors.yaml` — central factor warehouse, 81 factors across 7 categories
+- `param_grid` auto-expansion in FactorLoader — `{placeholder}` substitution, `itertools.product`
+- 12 new feature kinds: kmid, klen, kup, klow, ema, macd, bollinger, wr, bias, adx (multi-output: macd/bollinger/adx)
+- 40 new feature specs in `config/features/default.yaml` (66 total columns)
+- Compiler extended: `clip`, `log` in `_SAFE_FUNCS`
+- 8 validation tests in `test_master_factors.py`, all passing
+- Plan: `docs/superpowers/plans/2026-05-14-alpha158-factor-warehouse.md`
+
 **Key decisions made in Phase 2 Core:**
 - IC weight: `abs(IC)` as weight + `sign(IC)` to flip factor direction (not raw IC)
 - Walk-forward step = test_window (non-overlapping, statistically clean); YAML-configurable
@@ -122,9 +132,10 @@ quant/
 - Human-in-the-loop alerts: Feishu (Lark) webhook, NOT Telegram
 
 ## Next Module
-Phase 2 Extensions — pick one (each gets its own plan in `docs/superpowers/plans/`):
+Phase 2 Extensions — remaining items (each gets its own plan in `docs/superpowers/plans/`):
+- ~~Factor Warehouse~~ — DONE (2026-05-14): master_factors.yaml, 81 factors, param_grid expansion
 - Auto Mining Engine (gplearn + LightGBM candidate generator)
-- Factor Manager Streamlit dashboard
+- Factor Manager Streamlit dashboard (base dashboard exists at `tools/dashboard.py`)
 - Feishu (Lark) human-in-the-loop bot (user provides webhook URL)
 - Paper trading live mode
 - P1/P2 data sources (stablecoin, TVL, listings, Twitter, vesting)

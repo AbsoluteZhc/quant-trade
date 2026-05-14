@@ -1,7 +1,11 @@
 .worktrees/
 __pycache__/
 *.pyc
-.worktrees/
+.pytest_cache/
+.superpowers/
+data/
 tools/output
 a.md
-user_data
+user_data/
+*.parquet
+*.db

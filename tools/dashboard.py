@@ -5,7 +5,7 @@ Run: conda run -n freqtrade streamlit run tools/dashboard.py
 import sys
 import os
 from pathlib import Path
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from dataclasses import asdict
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'quant'))
@@ -99,6 +99,16 @@ with tab_backtest:
     # -- Main rendering --
     bt_result = None
 
+    # Load proxy from dev.yaml
+    try:
+        import yaml
+        dev_cfg_path = os.path.join(os.path.dirname(__file__), '..', 'quant', 'config', 'dev.yaml')
+        with open(dev_cfg_path) as f:
+            dev_cfg = yaml.safe_load(f) or {}
+        proxy_cfg = dev_cfg.get("proxies", {})
+    except Exception:
+        proxy_cfg = {}
+
     if bt_run:
         with st.spinner(f"正在回测 {bt_symbol} {bt_timeframe} {bt_period}..."):
             from data_hub.collectors.market import MarketCollector
@@ -106,10 +116,10 @@ with tab_backtest:
             from data_hub.pipeline.cleaner import Cleaner
 
             period_days = int(bt_period.rstrip("d"))
-            end = datetime.now(timezone.utc)
+            end = datetime.utcnow()
             start = end - timedelta(days=period_days)
 
-            collector = MarketCollector(exchange="binance")
+            collector = MarketCollector(exchange="binance", proxies=proxy_cfg if proxy_cfg else None)
             rows = collector.fetch_ohlcv(bt_symbol, bt_timeframe, start, end)
             if not rows:
                 st.error("无法获取数据")
@@ -196,18 +206,18 @@ with tab_backtest:
             else:
                 trades_df["持仓时长"] = "—"
 
-            display_trades = trades_df.rename(columns={
+            col_map = {
                 "entry_time": "开仓时间", "exit_time": "平仓时间",
-                "direction": "方向", "entry_strength": "开仓强度",
-                "exit_strength": "平仓强度", "position": "仓位",
-                "pnl_pct": "PnL%", "stake_amount": "金额",
-            })
-            display_trades["PnL%"] = display_trades["PnL%"].apply(
-                lambda x: f"{x:+.4%}" if x is not None and not pd.isna(x) else "持仓中"
-            )
-            display_trades["金额"] = display_trades["金额"].apply(
-                lambda x: f"{x:.2f}" if x is not None and not pd.isna(x) else "—"
-            )
+                "direction": "方向", "entry_price": "开仓价", "exit_price": "平仓价",
+                "pnl_pct": "PnL%",
+            }
+            # Only rename columns that exist
+            col_map = {k: v for k, v in col_map.items() if k in trades_df.columns}
+            display_trades = trades_df.rename(columns=col_map)
+            if "PnL%" in display_trades.columns:
+                display_trades["PnL%"] = display_trades["PnL%"].apply(
+                    lambda x: f"{x:+.4%}" if x is not None and not pd.isna(x) else "持仓中"
+                )
             st.dataframe(display_trades, use_container_width=True, height=300)
         else:
             st.info("无交易记录")

@@ -1,24 +1,38 @@
 """data_hub/collectors/market.py — ccxt-based market data fetcher"""
 import ccxt
+import calendar
 from datetime import datetime
 from contracts import OHLCVRow, DerivativesRow, NetflowRow
+
+
+def _to_epoch_ms(dt: datetime) -> int:
+    """Convert a naive UTC datetime to epoch milliseconds.
+
+    datetime.timestamp() on a naive datetime interprets it as *local* time,
+    which is wrong on non-UTC machines (e.g. CST = +8 h).  calendar.timegm
+    always treats the input as UTC, which is what we want.
+    """
+    return calendar.timegm(dt.utctimetuple()) * 1000
 
 
 class MarketCollector:
     """Fetch OHLCV, funding rate, OI, and exchange netflow from CEX."""
 
-    def __init__(self, exchange: str = "binance"):
+    def __init__(self, exchange: str = "binance", proxies: dict = None):
         self.exchange_name = exchange
-        self._api = getattr(ccxt, exchange)({"enableRateLimit": True})
+        config = {"enableRateLimit": True}
+        if proxies:
+            config["proxies"] = proxies
+        self._api = getattr(ccxt, exchange)(config)
 
     def fetch_ohlcv(
         self, symbol: str, timeframe: str, since: datetime, until: datetime
     ) -> list[OHLCVRow]:
-        since_ms = int(since.timestamp() * 1000)
+        since_ms = _to_epoch_ms(since)
         limit = 1000
         all_rows = []
 
-        while since_ms < int(until.timestamp() * 1000):
+        while since_ms < _to_epoch_ms(until):
             raw = self._api.fetch_ohlcv(symbol, timeframe, since=since_ms, limit=limit)
             if not raw:
                 break
@@ -73,8 +87,8 @@ class MarketCollector:
         Uses the generic ccxt fetch_funding_rate_history. If unsupported on the
         active exchange, falls back to the Binance-specific fapiPublicGetFundingRate.
         """
-        since_ms = int(since.timestamp() * 1000)
-        until_ms = int(until.timestamp() * 1000)
+        since_ms = _to_epoch_ms(since)
+        until_ms = _to_epoch_ms(until)
         all_rows: list[DerivativesRow] = []
         limit = 1000
 
@@ -119,45 +133,69 @@ class MarketCollector:
     def fetch_open_interest_history(
         self, symbol: str, timeframe: str, since: datetime, until: datetime
     ) -> list[DerivativesRow]:
-        """Binance OI history requires the dedicated endpoint. ccxt: fetch_open_interest_history.
+        """Fetch OI history with backward pagination.
 
-        Falls back to fapiPublicGetOpenInterestHist if the generic method is unsupported.
+        Binance's OI hist endpoint rejects startTime beyond ~30 days (code -1130).
+        Strategy: first request omits startTime (gets most recent 500 records),
+        then paginate backward if we still haven't covered [since, until].
         """
-        since_ms = int(since.timestamp() * 1000)
-        until_ms = int(until.timestamp() * 1000)
+        since_ms = _to_epoch_ms(since)
+        until_ms = _to_epoch_ms(until)
         rows: list[DerivativesRow] = []
+        limit = 500
 
         use_generic = bool(self._api.has.get("fetchOpenInterestHistory"))
-        if use_generic:
-            raw = self._api.fetch_open_interest_history(
-                symbol, timeframe=timeframe, since=since_ms, limit=500
-            )
-        else:
-            # Binance fallback: fapiPublic GET /futures/data/openInterestHist
-            market = self._api.market(symbol)
-            resp = self._api.fapiPublicGetOpenInterestHist({
-                "symbol": market["id"],
-                "period": timeframe,
-                "startTime": since_ms,
-                "endTime": until_ms,
-                "limit": 500,
-            })
-            raw = [{
-                "symbol": symbol,
-                "timestamp": int(e["timestamp"]),
-                "openInterestAmount": e.get("sumOpenInterest"),
-                "openInterestValue": e.get("sumOpenInterestValue"),
-            } for e in resp]
+        market_id = None if use_generic else self._api.market(symbol)["id"]
 
-        for entry in raw:
-            ts_ms = entry.get("timestamp") or 0
-            if ts_ms > until_ms:
+        # On the first request, omit startTime — Binance returns the most recent
+        # `limit` records.  Subsequent pagination uses endTime = earliest_seen - 1.
+        end_ms = until_ms
+        while end_ms > since_ms:
+            if use_generic:
+                raw = self._api.fetch_open_interest_history(
+                    symbol, timeframe=timeframe, limit=limit,
+                    params={"endTime": end_ms},
+                )
+            else:
+                params: dict = {
+                    "symbol": market_id,
+                    "period": timeframe,
+                    "endTime": end_ms,
+                    "limit": limit,
+                }
+                resp = self._api.fapiPublicGetOpenInterestHist(params)
+                raw = [{
+                    "symbol": symbol,
+                    "timestamp": int(e["timestamp"]),
+                    "openInterestAmount": e.get("sumOpenInterest"),
+                    "openInterestValue": e.get("sumOpenInterestValue"),
+                } for e in resp]
+
+            if not raw:
                 break
-            rows.append(DerivativesRow(
-                timestamp=datetime.utcfromtimestamp(ts_ms / 1000),
-                symbol=entry.get("symbol", symbol),
-                exchange=self.exchange_name,
-                funding_rate=0.0,  # merged with funding history by caller
-                open_interest=float(entry.get("openInterestAmount") or entry.get("openInterestValue") or 0),
-            ))
+
+            # Filter to [since, until], accumulate
+            page = []
+            for entry in raw:
+                ts_ms = entry.get("timestamp") or 0
+                if ts_ms < since_ms:
+                    break
+                if ts_ms <= until_ms:
+                    page.append(DerivativesRow(
+                        timestamp=datetime.utcfromtimestamp(ts_ms / 1000),
+                        symbol=entry.get("symbol", symbol),
+                        exchange=self.exchange_name,
+                        funding_rate=0.0,
+                        open_interest=float(entry.get("openInterestAmount") or entry.get("openInterestValue") or 0),
+                    ))
+
+            # Prepend: raw is ascending, earliest first
+            rows = page + rows
+
+            # Check if we've reached far enough back
+            earliest = raw[0].get("timestamp", 0)
+            if earliest <= since_ms or len(raw) < limit:
+                break
+            end_ms = earliest - 1
+
         return rows

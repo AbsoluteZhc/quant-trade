@@ -9,11 +9,10 @@ from contracts import DerivativesRow
 
 
 @pytest.mark.slow
-def test_fetch_funding_rate_history_returns_series():
-    c = MarketCollector(exchange="binance")
+def test_fetch_funding_rate_history_returns_series(market_collector):
     end = datetime.now(timezone.utc)
     start = end - timedelta(days=3)
-    rows = c.fetch_funding_rate_history("BTC/USDT:USDT", start, end)
+    rows = market_collector.fetch_funding_rate_history("BTC/USDT:USDT", start, end)
     assert len(rows) >= 3
     assert all(isinstance(r, DerivativesRow) for r in rows)
     assert all(start <= r.timestamp.replace(tzinfo=timezone.utc) <= end for r in rows)
@@ -22,11 +21,10 @@ def test_fetch_funding_rate_history_returns_series():
 
 
 @pytest.mark.slow
-def test_fetch_open_interest_history_returns_series():
-    c = MarketCollector(exchange="binance")
+def test_fetch_open_interest_history_returns_series(market_collector):
     end = datetime.now(timezone.utc)
     start = end - timedelta(hours=12)
-    rows = c.fetch_open_interest_history("BTC/USDT:USDT", "1h", start, end)
+    rows = market_collector.fetch_open_interest_history("BTC/USDT:USDT", "1h", start, end)
     assert len(rows) >= 6
     assert all(r.open_interest > 0 for r in rows)
 

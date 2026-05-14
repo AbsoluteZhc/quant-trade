@@ -1,0 +1,539 @@
+strategy: master_library
+version: 1
+description: >
+  Master factor warehouse. ~25 templates expand to 80+ factors via param_grid.
+  Categories: kbar_pattern, momentum, volatility, oscillator, volume,
+  correlation, derivatives. Strategy YAMLs reference factors by name.
+
+factors:
+  # =========================================================================
+  # 1. KBAR PATTERN (7 factors) — single-candle shape indicators
+  # =========================================================================
+  - name: f_kmid
+    economic_rationale: >
+      Candle body strength = (close - open) / open. Positive = bullish
+      real body, negative = bearish. Large absolute values signal strong
+      directional conviction in a single bar.
+    formula: kmid
+    params: {}
+    category: kbar_pattern
+
+  - name: f_klen
+    economic_rationale: >
+      Candle amplitude = (high - low) / open. Large values = wide-range
+      bars typical of capitulation or breakout. Small values = compression
+      before expansion.
+    formula: klen
+    params: {}
+    category: kbar_pattern
+
+  - name: f_kup
+    economic_rationale: >
+      Upper shadow ratio = (high - max(open,close)) / open. Large upper
+      shadows indicate rejection of higher prices (selling pressure).
+      Typical reversal signal at tops.
+    formula: kup
+    params: {}
+    category: kbar_pattern
+
+  - name: f_klow
+    economic_rationale: >
+      Lower shadow ratio = (min(open,close) - low) / open. Large lower
+      shadows indicate rejection of lower prices (buying support).
+      Typical reversal signal at bottoms.
+    formula: klow
+    params: {}
+    category: kbar_pattern
+
+  - name: f_kup_ratio
+    economic_rationale: >
+      Upper shadow / (upper + lower shadow). Isolates relative selling
+      pressure. Above 0.7 = dominant selling, below 0.3 = dominant buying.
+    formula: kup / (kup + klow + 1e-10)
+    params: {}
+    category: kbar_pattern
+
+  - name: f_klen_zscore
+    economic_rationale: >
+      Z-score of candle amplitude vs 20-bar history. Detects abnormal
+      range expansion — common before trend acceleration in crypto.
+    formula: zscore(klen, window=20)
+    params:
+      window: 20
+    category: kbar_pattern
+
+  - name: f_shadow_asymmetry
+    economic_rationale: >
+      (klow - kup) shadow asymmetry. Positive = lower shadows dominant
+      (support), negative = upper shadows dominant (resistance). Captures
+      directional pressure at the micro-structure level.
+    formula: klow - kup
+    params: {}
+    category: kbar_pattern
+
+  # =========================================================================
+  # 2. MOMENTUM (20 factors) — trend direction and strength
+  # =========================================================================
+  - name: f_roc_{window}
+    economic_rationale: >
+      {window}-bar rate of change. Pure price momentum without smoothing.
+      Short windows (5-10) capture tactical swings, long windows (30-60)
+      capture strategic trends. Crypto: shorter windows often more predictive.
+    formula: returns_{window}
+    params: {}
+    category: momentum
+    param_grid:
+      window: [5, 10, 20, 30, 60]
+
+  - name: f_ma_ratio_{window}
+    economic_rationale: >
+      Price / {window}-bar SMA - 1. Price position relative to trend.
+      Positive = above trend (uptrend), negative = below (downtrend).
+      Classic: close > SMA20 = bull, close < SMA20 = bear.
+    formula: close / sma_{window} - 1
+    params: {}
+    category: momentum
+    param_grid:
+      window: [10, 20, 30, 50]
+
+  - name: f_bias_{window}
+    economic_rationale: >
+      {window}-bar BIAS: (close / MA - 1) * 100. Mean-reversion gauge:
+      extreme positive bias = overextended long, extreme negative = panic.
+      Works well with trend filter to avoid counter-trend entries.
+    formula: bias_{window}
+    params: {}
+    category: momentum
+    param_grid:
+      window: [5, 10, 20, 60]
+
+  - name: f_macd_dif
+    economic_rationale: >
+      MACD DIF (EMA12 - EMA26) normalized by price. Core trend-following
+      signal. DIF > 0 = short-term momentum above long-term = uptrend.
+      Cross through zero = trend regime change.
+    formula: macd_dif / close
+    params: {}
+    category: momentum
+
+  - name: f_macd_dea
+    economic_rationale: >
+      MACD signal line (9-EMA of DIF) normalized by price. Smoothed
+      momentum. DIF crossing above DEA = momentum accelerating (bullish).
+      DIF crossing below DEA = momentum decelerating.
+    formula: macd_dea / close
+    params: {}
+    category: momentum
+
+  - name: f_macd_hist
+    economic_rationale: >
+      MACD histogram (2*(DIF-DEA)) normalized by price. Histogram expanding
+      above zero = bullish momentum strengthening. Contracting toward
+      zero = momentum exhaustion, potential reversal ahead.
+    formula: macd_hist / close
+    params: {}
+    category: momentum
+
+  - name: f_adx_trend
+    economic_rationale: >
+      ADX — Average Directional Index (14-bar). Measures trend strength
+      regardless of direction. >25 = trending (trend-following works),
+      <20 = ranging (mean-reversion works). Does NOT indicate direction.
+    formula: adx
+    params: {}
+    category: momentum
+
+  - name: f_adx_di_cross
+    economic_rationale: >
+      +DI minus -DI. Positive = bulls control the directional move,
+      negative = bears control. Cross through zero = trend direction
+      change. Strength of signal proportional to ADX value.
+    formula: adx_pdi - adx_mdi
+    params: {}
+    category: momentum
+
+  - name: f_trend_strength
+    economic_rationale: >
+      Price relative to 50-bar SMA. Simple robust trend indicator.
+      Works across all timeframes and coin types. Normalized across
+      price levels.
+    formula: close / sma_50 - 1
+    params: {}
+    category: momentum
+
+  - name: f_breakout
+    economic_rationale: >
+      (close - 20-bar high) / ATR14. Breakout strength normalized by
+      vol: >1 = genuine breakout with context, <0 = within range.
+      Uses ATR to distinguish real breakouts from noise.
+    formula: (close - high_20) / atr_14
+    params: {}
+    category: momentum
+
+  - name: f_multi_momentum
+    economic_rationale: >
+      Blended short/medium/long momentum (0.5*5 + 0.3*20 + 0.2*60).
+      More stable than single-window. Captures multi-scale trend
+      consistency. Higher values = aligned across timeframes.
+    formula: returns_5 * 0.5 + returns_20 * 0.3 + returns_60 * 0.2
+    params: {}
+    category: momentum
+
+  - name: f_ma_cross_{fast}_{slow}
+    economic_rationale: >
+      SMA{fast} / SMA{slow} - 1. Classic golden/death cross analog. Fast
+      above slow = bullish regime. The spread measures conviction strength.
+    formula: sma_{fast} / sma_{slow} - 1
+    params: {}
+    category: momentum
+    param_grid:
+      fast: [10, 20]
+      slow: [30, 50]
+
+  - name: f_momentum_accel_{short}_{long}
+    economic_rationale: >
+      Returns({short}) - Returns({long}). Momentum acceleration:
+      short-term momentum relative to long-term. Positive = short-term
+      outperforming (accelerating). Negative = momentum decelerating.
+    formula: returns_{short} - returns_{long}
+    params: {}
+    category: momentum
+    param_grid:
+      short: [5, 10]
+      long: [20, 60]
+
+  - name: f_returns_zscore_{window}
+    economic_rationale: >
+      Returns({window}) z-score over 100-bar history. Detects extreme
+      momentum vs the asset's own historical distribution. >2 = unusually
+      strong trend, potential continuation or exhaustion depending on vol.
+    formula: zscore(returns_{window}, window=100)
+    params:
+      window: 100
+    category: momentum
+    param_grid:
+      window: [5, 20]
+
+  - name: f_ema_ratio_{window}
+    economic_rationale: >
+      EMA({window}) / Price - 1. Price position relative to exponential
+      MA. EMA responds faster than SMA to recent price changes, making
+      this more sensitive to emerging trend shifts.
+    formula: ema_{window} / close - 1
+    params: {}
+    category: momentum
+    param_grid:
+      window: [12, 26]
+
+  # =========================================================================
+  # 3. VOLATILITY (10 factors) — risk regime and expansion signals
+  # =========================================================================
+  - name: f_volatility_regime
+    economic_rationale: >
+      20/50-bar volatility ratio. Classic regime detector: >0 = vol
+      expanding vs history (market heating up), <0 = vol contracting
+      (market quiet). Regime shifts often precede major moves.
+    formula: volatility_20 / volatility_50 - 1
+    params: {}
+    category: volatility
+
+  - name: f_volatility_squeeze
+    economic_rationale: >
+      ATR5 / ATR20 - 1. Short ATR < long ATR = squeeze (negative value).
+      Volatility squeezes precede explosive directional moves in crypto.
+      Monitoring squeeze intensity helps time entries.
+    formula: atr_5 / atr_20 - 1
+    params: {}
+    category: volatility
+
+  - name: f_vol_short_expand
+    economic_rationale: >
+      Volatility 5 / Volatility 20 - 1. Short-term vol relative to
+      medium-term. Positive = vol expansion starting NOW (fire).
+      Cross above 0 often marks the start of trending moves.
+    formula: volatility_5 / volatility_20 - 1
+    params: {}
+    category: volatility
+
+  - name: f_vol_medium_expand
+    economic_rationale: >
+      Volatility 10 / Volatility 50 - 1. Medium-term vol regime.
+      Slower but more reliable than the 5/20 version.
+    formula: volatility_10 / volatility_50 - 1
+    params: {}
+    category: volatility
+
+  - name: f_bb_pct_b
+    economic_rationale: >
+      Bollinger %b: (close - lower) / (upper - lower). 0 = at lower
+      band (oversold), 1 = at upper band (overbought). Values >1 or <0
+      = outside bands, potential breakout or extreme reversal zone.
+    formula: bb_pct_b
+    params: {}
+    category: volatility
+
+  - name: f_bb_bandwidth
+    economic_rationale: >
+      Bollinger bandwidth: (upper - lower) / middle. Measures band
+      width normalized by price. Narrow = low volatility compression
+      (pre-breakout). Wide = high vol regime (trend continuation).
+    formula: bb_bandwidth
+    params: {}
+    category: volatility
+
+  - name: f_bb_squeeze
+    economic_rationale: >
+      Bandwidth z-score over 50-bar window. Detects when Bollinger Bands
+      are unusually narrow vs history — the classic squeeze setup that
+      precedes large directional moves.
+    formula: zscore(bb_bandwidth, window=50)
+    params:
+      window: 50
+    category: volatility
+
+  - name: f_std_{window}
+    economic_rationale: >
+      {window}-bar rolling return volatility. Raw risk thermometer.
+      Higher = wider stops needed, lower = tighter stops possible.
+      Captures pure risk level independent of other factors.
+    formula: volatility_{window}
+    params: {}
+    category: volatility
+    param_grid:
+      window: [5, 10, 30]
+
+  # =========================================================================
+  # 4. OSCILLATOR (11 factors) — overbought/oversold extremes
+  # =========================================================================
+  - name: f_rsi_{window}
+    economic_rationale: >
+      RSI({window}) centered at 50 (50 - RSI). Positive = oversold region
+      (potential bounce), negative = overbought (potential pullback).
+      Shorter windows = more frequent signals, more noise.
+    formula: 50 - rsi_{window}
+    params: {}
+    category: oscillator
+    param_grid:
+      window: [6, 14, 24]
+
+  - name: f_rsi_trend_confirm
+    economic_rationale: >
+      RSI6 - RSI24. Short RSI above long RSI = oscillator momentum
+      building (confirms trend). Cross through zero = oscillator regime
+      shift. Combines with ADX for trend-filtered signals.
+    formula: rsi_6 - rsi_24
+    params: {}
+    category: oscillator
+
+  - name: f_wr_{window}
+    economic_rationale: >
+      Williams %R ({window}-bar). -20 to 0 = overbought, -100 to -80 =
+      oversold. More sensitive than RSI in crypto because it uses raw
+      high-low range rather than smoothed gains/losses.
+    formula: wr_{window}
+    params: {}
+    category: oscillator
+    param_grid:
+      window: [14, 24]
+
+  - name: f_wr_reversal_zone
+    economic_rationale: >
+      Centered WR14 signal: -50 - WR. Positive when WR < -50 (approaching
+      oversold zone), negative when WR > -50 (approaching overbought).
+      Direct interpretation: long when positive, flat when negative.
+    formula: -50 - wr_14
+    params: {}
+    category: oscillator
+
+  - name: f_price_position_reversal
+    economic_rationale: >
+      Mean-reversion: 0.5 - price_position_20. Price near 20-bar low
+      (position~0) gives positive signal (bounce expected). Price near
+      20-bar high (position~1) gives negative (pullback expected).
+    formula: 0.5 - price_position_20
+    params: {}
+    category: oscillator
+
+  - name: f_rsi_divergence_sign
+    economic_rationale: >
+      RSI6 z-score sign-flipped. When RSI6 is very negative (z < -2,
+      deeply oversold), signal is strongly positive. When very positive
+      (overbought), signal is negative. Extreme-sensitive.
+    formula: zscore(rsi_6, window=50)
+    params:
+      window: 50
+    category: oscillator
+
+  # =========================================================================
+  # 5. VOLUME (11 factors) — money flow and participation
+  # =========================================================================
+  - name: f_volume_ratio_{window}
+    economic_rationale: >
+      Volume / {window}-bar average volume - 1. >0 = above-average
+      participation (conviction), <0 = below-average (apathy).
+      High volume confirms moves, low volume questions them.
+    formula: volume / volume_sma_{window} - 1
+    params: {}
+    category: volume
+    param_grid:
+      window: [5, 10, 20]
+
+  - name: f_volume_climax
+    economic_rationale: >
+      -(volume / volume_sma_20 - 1). Inverted volume ratio. Volume
+      drying up after pump = retail exhausted (signal negative).
+      Volume staying above avg = institutional interest (signal positive).
+    formula: -1 * (volume / volume_sma_20 - 1)
+    params: {}
+    category: volume
+
+  - name: f_volume_trend
+    economic_rationale: >
+      Short vs medium volume SMA ratio. Positive = volume accelerating
+      (growing interest, trend confirmation). Negative = volume
+      decelerating (fading interest, potential reversal).
+    formula: volume_sma_5 / volume_sma_20 - 1
+    params: {}
+    category: volume
+
+  - name: f_obv_trend
+    economic_rationale: >
+      OBV slope / close. Persistent positive slope = smart money
+      accumulating (buying on dips). Negative slope = distribution.
+      Normalized by price for cross-asset comparability.
+    formula: obv_slope_20 / close
+    params: {}
+    category: volume
+
+  - name: f_obv_divergence
+    economic_rationale: >
+      OBV slope z-score. Extreme negative Z with rising price =
+      bearish divergence (price up on weak buying volume). Extreme
+      positive Z = strong accumulation, continuation signal.
+    formula: zscore(obv_slope_20, window=50)
+    params:
+      window: 50
+    category: volume
+
+  - name: f_volume_price_divergence
+    economic_rationale: >
+      -1 * close-volume correlation (20-bar). Negative corr = price
+      and volume disagree (weak trend). Positive signal from this
+      factor means divergence is present = likely reversal.
+    formula: corr_close_volume_20 * -1
+    params: {}
+    category: volume
+
+  - name: f_volume_breakout
+    economic_rationale: >
+      Volume z-score over 50-bar window. Extreme positive values (>2)
+      indicate abnormal volume events — common at trend initiation,
+      capitulation, or news-driven price discovery.
+    formula: zscore(volume, window=50)
+    params:
+      window: 50
+    category: volume
+
+  # =========================================================================
+  # 6. CORRELATION (5 factors) — price-volume relationship structure
+  # =========================================================================
+  - name: f_corr_{window}
+    economic_rationale: >
+      {window}-bar close-volume rolling correlation. Positive = price
+      and volume move in sync (healthy trend). Negative = divergence
+      (trend weakening). Near zero = no relationship.
+    formula: corr_close_volume_{window}
+    params: {}
+    category: correlation
+    param_grid:
+      window: [5, 10, 20, 30]
+
+  - name: f_corr_divergence
+    economic_rationale: >
+      Short (5) minus long (30) correlation. When short-term drops
+      below long-term = recent divergence emerging at a specific
+      timescale. Negative values = micro-structure breaking down.
+    formula: corr_close_volume_5 - corr_close_volume_30
+    params: {}
+    category: correlation
+
+  - name: f_corr_extreme
+    economic_rationale: >
+      Absolute value of short correlation. Extreme correlation (absolute
+      near 1) = price and volume moving in lockstep = strong regime.
+      Near 0 = noise, no clear signal. Acts as regime quality filter.
+    formula: abs(corr_close_volume_5)
+    params: {}
+    category: correlation
+
+  # =========================================================================
+  # 8. COMPOSITE (3 factors) — multi-signal resonance
+  # =========================================================================
+  - name: f_momentum_vol_resonance
+    economic_rationale: >
+      Momentum strength (returns_20) weighted by volatility regime.
+      Strong momentum in expanding vol = trend acceleration phase.
+      Weak momentum in expanding vol = chop, avoid. Captures the
+      interaction of direction + risk.
+    formula: returns_20 * (volatility_20 / volatility_50)
+    params: {}
+    category: momentum
+
+  - name: f_volume_momentum_confirm
+    economic_rationale: >
+      Volume ratio * sign(returns_5). Positive volume with positive
+      returns = bullish confirmation. Positive volume with negative
+      returns = bearish confirmation. Zero when vol is average.
+    formula: (volume / volume_sma_20 - 1) * sign_returns_5
+    params: {}
+    category: volume
+
+  - name: f_trend_quality
+    economic_rationale: >
+      ADX * sign(returns_20). Trend strength combined with direction.
+      High ADX (>25) with positive returns = strong uptrend. High ADX
+      with negative = strong downtrend. Low ADX = weak or no trend.
+    formula: adx * sign_returns_5
+    params: {}
+    category: momentum
+
+  # =========================================================================
+  # 7. DERIVATIVES (4 factors) — futures-specific market signals
+  # =========================================================================
+  - name: f_funding_pressure
+    economic_rationale: >
+      Negative funding rate z-score * -1. Extreme negative funding =
+      crowded shorts. When spot starts pumping, shorts get squeezed —
+      fuel for explosive continuation moves in altcoins.
+    formula: zscore(funding_rate, window=480) * -1
+    params:
+      window: 480
+    category: derivatives
+
+  - name: f_oi_surge
+    economic_rationale: >
+      OI change / OI std (20-bar). Open Interest spike alongside
+      price move = levered chase. Indicates strong speculative
+      interest backing the move. Normalized for trend changes.
+    formula: oi_change(open_interest, window=20) / oi_std(open_interest, window=20)
+    params:
+      lookback: 20
+    category: derivatives
+
+  - name: f_oi_direction
+    economic_rationale: >
+      OI %change * sign(returns). OI rising + price rising = longs
+      adding (bullish). OI rising + price falling = shorts adding
+      (bearish). Decodes the direction of leveraged positioning.
+    formula: oi_pct_change_5 * sign_returns_5
+    params: {}
+    category: derivatives
+
+  - name: f_funding_momentum
+    economic_rationale: >
+      Funding rate deviation from 20-bar SMA. Sudden funding spike =
+      crowding happening right now, not just historical pattern.
+      Early warning of positioning imbalances.
+    formula: funding_rate - funding_rate_sma_20
+    params: {}
+    category: derivatives

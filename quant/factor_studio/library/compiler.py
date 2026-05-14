@@ -21,6 +21,8 @@ _SAFE_FUNCS = {
     "oi_std": lambda s, window: s.rolling(window).std(),
     "rank": lambda s: s.rank(pct=True),
     "abs": lambda s: s.abs() if hasattr(s, "abs") else abs(s),
+    "clip": lambda s, lo, hi: s.clip(lo, hi) if hasattr(s, "clip") else np.clip(s, lo, hi),
+    "log": lambda s: np.log(np.abs(s) + 1e-10) * np.sign(s),
 }
 
 _DISALLOWED_NODES = (ast.Attribute, ast.Import, ast.ImportFrom, ast.Lambda,

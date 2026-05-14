@@ -411,7 +411,7 @@ def build_backtest_figure(
     Returns:
         plotly Figure object.
     """
-    n_factor_rows = len(selected_factors)
+    n_factor_rows = min(len(selected_factors), 20)  # cap for readability
     n_rows = 1 + n_factor_rows + 1  # kline + factors + volume
 
     # Row heights: kline=0.4, each factor=0.15, volume=0.15
@@ -419,11 +419,15 @@ def build_backtest_figure(
     total = sum(raw_heights)
     row_heights = [h / total for h in raw_heights]
 
+    # vertical_spacing must be < 1/(rows-1), clamp automatically
+    max_spacing = 0.8 / (n_rows - 1) if n_rows > 1 else 0.1
+    v_spacing = min(0.03, max_spacing)
+
     fig = make_subplots(
         rows=n_rows, cols=1,
         shared_xaxes=True,
         row_heights=row_heights,
-        vertical_spacing=0.03,
+        vertical_spacing=v_spacing,
     )
 
     # Extract OHLCV arrays
@@ -477,7 +481,7 @@ def build_backtest_figure(
         factors_dict = sig.get("factors", {})
 
         factor_lines = "<br>".join(
-            f"{k}: {factors_dict.get(k, '—')}" for k in selected_factors
+            f"{k}: {factors_dict.get(k, '—')}" for k in selected_factors[:20]
         )
         hover_text = (
             f"Time: {sig_ts}<br>"
@@ -518,7 +522,7 @@ def build_backtest_figure(
         )
 
     # Factor subplots
-    for i, factor_name in enumerate(selected_factors):
+    for i, factor_name in enumerate(selected_factors[:20]):
         row_num = 2 + i
         values = factor_series.get(factor_name, [])
         fig.add_trace(
