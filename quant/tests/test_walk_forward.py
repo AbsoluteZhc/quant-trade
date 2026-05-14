@@ -91,3 +91,52 @@ def test_walk_forward_skips_window_with_nan_ic():
     signals = wf.run(df, factors)
     # Flat factor → IC undefined → compute_ic raises → no weight → no signals
     assert len(signals) == 0
+
+
+def test_walk_forward_futures_mode_cross_window_state():
+    """In futures mode, position state persists across test windows."""
+    import numpy as np
+    import pandas as pd
+    from datetime import datetime, timedelta
+    from contracts import FactorDefinition
+    from data_hub.features.preprocessing import compute_features
+    from factor_studio.backtest.walk_forward import WalkForwardBacktester
+
+    rng = np.random.default_rng(99)
+    n = 700
+    base = datetime(2026, 4, 1)
+    close = 90000 + np.cumsum(rng.standard_normal(n) * 50)
+
+    df = pd.DataFrame({
+        "timestamp": [base + timedelta(minutes=15 * i) for i in range(n)],
+        "symbol": ["BTC/USDT:USDT"] * n,
+        "open": close - 20,
+        "high": close + 50,
+        "low": close - 50,
+        "close": close,
+        "volume": rng.integers(100, 500, n).astype(float),
+        "funding_rate": np.zeros(n),
+        "open_interest": np.ones(n) * 100000,
+    })
+    df = compute_features(df)
+
+    factors = [FactorDefinition(
+        name="f_momentum_20", economic_rationale="test",
+        formula="returns_20", params={"window": 20}, category="momentum",
+    )]
+
+    bt = WalkForwardBacktester(
+        train_window=400, test_window=100, step=100,
+        min_strength=0.01, strategy="test", timeframe="15m",
+        mode="futures",
+    )
+    signals = bt.run(df, factors)
+
+    open_long_count = sum(1 for s in signals if s.signal == "OPEN_LONG")
+    close_long_count = sum(1 for s in signals if s.signal == "CLOSE_LONG")
+    # State persists: opens <= closes + 1 (one might still be open at end)
+    assert open_long_count <= close_long_count + 1
+    # Should have futures signals, not BUY/SELL
+    signal_types = set(s.signal for s in signals)
+    assert "BUY" not in signal_types
+    assert "SELL" not in signal_types

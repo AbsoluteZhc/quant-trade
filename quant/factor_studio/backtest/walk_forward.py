@@ -27,6 +27,8 @@ class WalkForwardBacktester:
         min_strength: float,
         strategy: str,
         timeframe: str,
+        mode: str = "spot",
+        exit_threshold: float = 0.1,
     ):
         self.train_window = train_window
         self.test_window = test_window
@@ -34,6 +36,8 @@ class WalkForwardBacktester:
         self.min_strength = min_strength
         self.strategy = strategy
         self.timeframe = timeframe
+        self.mode = mode
+        self.exit_threshold = exit_threshold
 
     def run(self, df: pd.DataFrame, factors: list[FactorDefinition]) -> list[Signal]:
         compiler = FactorCompiler()
@@ -46,6 +50,17 @@ class WalkForwardBacktester:
         signals: list[Signal] = []
         n = len(df)
         t = self.train_window
+
+        # In futures mode, reuse one generator to preserve position state across windows.
+        # In spot mode, create fresh generator per window (stateless, backward-compatible).
+        persistent_gen = None
+        if self.mode == "futures":
+            persistent_gen = SignalGenerator(
+                weights={}, min_strength=self.min_strength,
+                timeframe=self.timeframe, mode="futures",
+                exit_threshold=self.exit_threshold,
+            )
+
         while t + self.test_window <= n:
             train_start = t - self.train_window
             # weights: abs(IC) — size only. ic_signs: flip factor direction if IC < 0.
@@ -78,8 +93,16 @@ class WalkForwardBacktester:
                             factor_name=fv.factor_name,
                             value=fv.value * sign if not np.isnan(fv.value) else float("nan"),
                         ))
-                gen = SignalGenerator(weights=weights, min_strength=self.min_strength,
-                                       timeframe=self.timeframe)
-                signals.extend(gen.generate(test_fv, strategy=self.strategy))
+
+                if self.mode == "futures":
+                    persistent_gen.weights = weights
+                    signals.extend(persistent_gen.generate(test_fv, strategy=self.strategy))
+                else:
+                    gen = SignalGenerator(
+                        weights=weights, min_strength=self.min_strength,
+                        timeframe=self.timeframe, mode="spot",
+                    )
+                    signals.extend(gen.generate(test_fv, strategy=self.strategy))
+
             t += self.step
         return signals
