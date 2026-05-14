@@ -104,3 +104,74 @@ class TestGplearnMiner:
         from factor_studio.mining.gplearn_miner import gplearn_to_formula
         result = gplearn_to_formula("div(X0, X1)", ["a", "b"])
         assert "1e-10" in result or "0.001" in result
+
+
+class TestCandidateFilter:
+    def _make_candidates(self):
+        from factor_studio.mining.gplearn_miner import CandidateFactor
+        return [
+            CandidateFactor(formula="(returns_20 + volatility_20)", formula_gplearn="add(X0, X1)", ic=0.08, complexity=3),
+            CandidateFactor(formula="(returns_5 * volume_ratio)", formula_gplearn="mul(X0, X1)", ic=0.04, complexity=3),
+            CandidateFactor(formula="(returns_20 - returns_5)", formula_gplearn="sub(X0, X1)", ic=0.01, complexity=3),  # below threshold
+            CandidateFactor(formula="a_very_complex_formula", formula_gplearn="complex", ic=0.06, complexity=25),  # too complex
+        ]
+
+    def _make_symbol_dfs(self, n=200):
+        np.random.seed(42)
+        dfs = {}
+        for sym in ["BTC/USDT", "ETH/USDT", "SOL/USDT"]:
+            dfs[sym] = pd.DataFrame({
+                "returns_5": np.random.randn(n) * 0.02,
+                "returns_20": np.random.randn(n) * 0.05,
+                "volatility_20": np.abs(np.random.randn(n)) * 0.01,
+                "volume_ratio": 1.0 + np.random.randn(n) * 0.3,
+                "funding_rate": np.random.randn(n) * 0.001,
+                "close": 100 + np.cumsum(np.random.randn(n) * 0.5),
+            })
+        return dfs
+
+    def test_filter_removes_low_ic(self):
+        from factor_studio.mining.candidate_filter import CandidateFilter
+        candidates = self._make_candidates()
+        filt = CandidateFilter(ic_threshold=0.03, max_complexity=20, min_symbols_stable=1)
+        result = filt.filter(candidates, symbol_dfs=None, existing_factors=None)
+        formulas = [c.formula for c in result]
+        # ic=0.01 candidate should be removed
+        assert "(returns_20 - returns_5)" not in formulas
+
+    def test_filter_removes_too_complex(self):
+        from factor_studio.mining.candidate_filter import CandidateFilter
+        candidates = self._make_candidates()
+        filt = CandidateFilter(ic_threshold=0.02, max_complexity=20, min_symbols_stable=1)
+        result = filt.filter(candidates, symbol_dfs=None, existing_factors=None)
+        complexities = [c.complexity for c in result]
+        assert all(c <= 20 for c in complexities)
+
+    def test_filter_cross_symbol_stability(self):
+        from factor_studio.mining.candidate_filter import CandidateFilter, compute_formula_ic
+        from factor_studio.mining.gplearn_miner import CandidateFactor
+        symbol_dfs = self._make_symbol_dfs()
+        candidate = CandidateFactor(
+            formula="(returns_20 + volatility_20)",
+            formula_gplearn="add(X0, X1)",
+            ic=0.05,
+            complexity=3,
+        )
+        # compute_formula_ic should return a dict of {symbol: ic}
+        ics = compute_formula_ic(candidate.formula, symbol_dfs)
+        assert isinstance(ics, dict)
+        assert len(ics) == 3
+
+    def test_filter_correlation_with_existing(self):
+        from factor_studio.mining.candidate_filter import CandidateFilter
+        from factor_studio.mining.gplearn_miner import CandidateFactor
+        # Two candidates with identical formula → one should be filtered
+        candidates = [
+            CandidateFactor(formula="(returns_20 + volatility_20)", formula_gplearn="add(X0, X1)", ic=0.08, complexity=3),
+            CandidateFactor(formula="(returns_20 + volatility_20)", formula_gplearn="add(X0, X1)", ic=0.07, complexity=3),
+        ]
+        filt = CandidateFilter(ic_threshold=0.02, max_complexity=20, min_symbols_stable=1, max_correlation=0.7)
+        # Without symbol_dfs, skip stability check
+        result = filt.filter(candidates, symbol_dfs=None, existing_factors=None)
+        # Dedup by formula should keep only one
+        assert len(result) <= 1 or result[0].formula != result[1].formula
