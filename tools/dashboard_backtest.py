@@ -8,6 +8,8 @@ import os
 import json
 import numpy as np
 import pandas as pd
+import plotly.graph_objects as go
+from plotly.subplots import make_subplots
 from datetime import datetime, timedelta
 from pathlib import Path
 from zoneinfo import ZoneInfo
@@ -313,3 +315,201 @@ def list_backtest_results(output_dir: Path | None = None) -> list[Path]:
         return []
     files = sorted(output_dir.glob("backtest_detail_*.json"), reverse=True)
     return files
+
+
+def _find_nearest_idx(timestamps: list[str], target: str) -> int | None:
+    """Find the index of the nearest timestamp to target using pandas.
+
+    Args:
+        timestamps: List of ISO timestamp strings.
+        target: Target ISO timestamp string.
+
+    Returns:
+        Index of the nearest timestamp, or None if timestamps is empty.
+    """
+    if not timestamps:
+        return None
+    ts_series = pd.to_datetime(timestamps)
+    target_ts = pd.to_datetime(target)
+    diffs = np.abs((ts_series - target_ts).to_numpy())
+    return int(np.argmin(diffs))
+
+
+def build_backtest_figure(
+    ohlcv: list[dict],
+    signals: list[dict],
+    factor_series: dict[str, list[float]],
+    selected_factors: list[str],
+) -> go.Figure:
+    """Build a Plotly figure with candlestick, factor subplots, and volume.
+
+    Layout:
+        Row 1: Candlestick chart with signal markers
+        Row 2..N: One subplot per selected factor
+        Last row: Volume bar chart
+
+    Args:
+        ohlcv: List of OHLCV dicts with keys: timestamp, open, high, low, close, volume.
+        signals: List of signal dicts with keys: timestamp, signal, strength, position, factors.
+        factor_series: Dict mapping factor name to list of float values (same length as ohlcv).
+        selected_factors: Which factors to display as subplots.
+
+    Returns:
+        plotly Figure object.
+    """
+    n_factor_rows = len(selected_factors)
+    n_rows = 1 + n_factor_rows + 1  # kline + factors + volume
+
+    # Row heights: kline=0.4, each factor=0.15, volume=0.15
+    raw_heights = [0.4] + [0.15] * n_factor_rows + [0.15]
+    total = sum(raw_heights)
+    row_heights = [h / total for h in raw_heights]
+
+    fig = make_subplots(
+        rows=n_rows, cols=1,
+        shared_xaxes=True,
+        row_heights=row_heights,
+        vertical_spacing=0.03,
+    )
+
+    # Extract OHLCV arrays
+    timestamps = [r["timestamp"] for r in ohlcv]
+    opens = [r["open"] for r in ohlcv]
+    highs = [r["high"] for r in ohlcv]
+    lows = [r["low"] for r in ohlcv]
+    closes = [r["close"] for r in ohlcv]
+    volumes = [r["volume"] for r in ohlcv]
+
+    # Row 1: Candlestick
+    fig.add_trace(
+        go.Candlestick(
+            x=timestamps,
+            open=opens,
+            high=highs,
+            low=lows,
+            close=closes,
+            increasing_line_color="#26a69a",
+            decreasing_line_color="#ef5350",
+            name="Price",
+        ),
+        row=1, col=1,
+    )
+
+    # Signal markers on candlestick
+    buy_signals = {"BUY", "OPEN_LONG"}
+    sell_signals = {"SELL", "CLOSE_LONG", "CLOSE_SHORT", "CLOSE", "OPEN_SHORT"}
+
+    if ohlcv:
+        price_range = max(highs) - min(lows) if len(highs) > 1 else 1
+        offset = price_range * 0.02
+    else:
+        offset = 0
+
+    for sig in signals:
+        idx = _find_nearest_idx(timestamps, sig["timestamp"])
+        if idx is None:
+            continue
+
+        direction = sig.get("signal", "")
+        strength = sig.get("strength", 0)
+        position = sig.get("position", 0)
+        factors_dict = sig.get("factors", {})
+
+        # Build hover text
+        factor_lines = "<br>".join(
+            f"{k}: {factors_dict.get(k, '—')}" for k in selected_factors
+        )
+        hover_text = (
+            f"Time: {sig['timestamp']}<br>"
+            f"Direction: {direction}<br>"
+            f"Strength: {strength}<br>"
+            f"Position: {position}<br>"
+            f"Amount: —"
+        )
+        if factor_lines:
+            hover_text += f"<br>{factor_lines}"
+
+        if direction in buy_signals:
+            fig.add_trace(
+                go.Scatter(
+                    x=[timestamps[idx]],
+                    y=[lows[idx] - offset],
+                    mode="markers",
+                    marker=dict(symbol="triangle-up", size=12, color="#26a69a"),
+                    name=direction,
+                    hovertext=hover_text,
+                    hoverinfo="text",
+                    showlegend=False,
+                ),
+                row=1, col=1,
+            )
+        elif direction in sell_signals:
+            fig.add_trace(
+                go.Scatter(
+                    x=[timestamps[idx]],
+                    y=[highs[idx] + offset],
+                    mode="markers",
+                    marker=dict(symbol="triangle-down", size=12, color="#ef5350"),
+                    name=direction,
+                    hovertext=hover_text,
+                    hoverinfo="text",
+                    showlegend=False,
+                ),
+                row=1, col=1,
+            )
+
+    # Factor subplots
+    for i, factor_name in enumerate(selected_factors):
+        row_num = 2 + i
+        values = factor_series.get(factor_name, [])
+        fig.add_trace(
+            go.Scatter(
+                x=timestamps[:len(values)],
+                y=values,
+                mode="lines",
+                name=factor_name,
+                line=dict(width=1.5),
+            ),
+            row=row_num, col=1,
+        )
+        # Zero line (dashed gray)
+        fig.add_hline(y=0, line_dash="dash", line_color="gray",
+                      opacity=0.5, row=row_num, col=1)
+        # Vertical lines at signal timestamps
+        for sig in signals:
+            sig_idx = _find_nearest_idx(timestamps, sig["timestamp"])
+            if sig_idx is not None:
+                fig.add_vline(
+                    x=timestamps[sig_idx],
+                    line_dash="dot", line_color="rgba(128,128,128,0.4)",
+                    row=row_num, col=1,
+                )
+        fig.update_yaxes(title_text=factor_name, row=row_num, col=1)
+
+    # Volume bar chart (last row)
+    volume_row = n_rows
+    colors = [
+        "#26a69a" if closes[i] >= opens[i] else "#ef5350"
+        for i in range(len(ohlcv))
+    ]
+    fig.add_trace(
+        go.Bar(
+            x=timestamps,
+            y=volumes,
+            marker_color=colors,
+            name="Volume",
+            showlegend=False,
+        ),
+        row=volume_row, col=1,
+    )
+    fig.update_yaxes(title_text="Volume", row=volume_row, col=1)
+
+    # Layout
+    fig.update_layout(
+        height=250 + 150 * n_factor_rows + 150,
+        margin=dict(l=50, r=20, t=30, b=30),
+        xaxis_rangeslider_visible=False,
+        showlegend=True,
+    )
+
+    return fig

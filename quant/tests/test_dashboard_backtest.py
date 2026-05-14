@@ -202,3 +202,46 @@ class TestStatistics:
         ]
         stats = compute_statistics(trades)
         assert stats["total"] == 1
+
+
+class TestChartBuilder:
+    def test_build_figure_returns_plotly_figure(self):
+        from dashboard_backtest import build_backtest_figure
+        import plotly.graph_objects as go
+        ohlcv = [
+            {"timestamp": f"2026-04-01T{h:02d}:00:00", "open": 100+h, "high": 110+h,
+             "low": 90+h, "close": 105+h, "volume": 50+h}
+            for h in range(20)
+        ]
+        signals = [
+            {"timestamp": "2026-04-01T05:00:00", "signal": "BUY", "strength": 0.7,
+             "position": 1.0, "factors": {"f_test": 0.5}},
+            {"timestamp": "2026-04-01T15:00:00", "signal": "SELL", "strength": 0.6,
+             "position": 0.0, "factors": {"f_test": -0.3}},
+        ]
+        factor_series = {"f_test": [0.1 * i for i in range(20)]}
+        fig = build_backtest_figure(ohlcv, signals, factor_series, selected_factors=["f_test"])
+        assert isinstance(fig, go.Figure)
+
+    def test_build_figure_no_factors_selected(self):
+        from dashboard_backtest import build_backtest_figure
+        import plotly.graph_objects as go
+        ohlcv = [
+            {"timestamp": f"2026-04-01T{h:02d}:00:00", "open": 100+h, "high": 110+h,
+             "low": 90+h, "close": 105+h, "volume": 50+h}
+            for h in range(10)
+        ]
+        fig = build_backtest_figure(ohlcv, [], {}, selected_factors=[])
+        assert isinstance(fig, go.Figure)
+
+    def test_build_figure_subplot_count(self):
+        from dashboard_backtest import build_backtest_figure
+        ohlcv = [
+            {"timestamp": f"2026-04-01T{h:02d}:00:00", "open": 100, "high": 110,
+             "low": 90, "close": 105, "volume": 50}
+            for h in range(10)
+        ]
+        factor_series = {"f_a": [0.1]*10, "f_b": [0.2]*10, "f_c": [0.3]*10}
+        fig = build_backtest_figure(ohlcv, [], factor_series, selected_factors=["f_a", "f_b"])
+        # rows = 1 (kline) + 2 (factors) + 1 (volume) = 4
+        assert len(fig.data) >= 3  # candlestick + 2 factor lines + volume bar
