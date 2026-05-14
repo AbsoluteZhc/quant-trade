@@ -48,3 +48,59 @@ class TestLgbmRanker:
         result = rank_features(df, fwd, top_n=9)
         importances = [r[1] for r in result]
         assert importances == sorted(importances, reverse=True)
+
+
+class TestGplearnMiner:
+    def _make_df(self, n=300):
+        np.random.seed(42)
+        df = pd.DataFrame({
+            "returns_5": np.random.randn(n) * 0.02,
+            "returns_20": np.random.randn(n) * 0.05,
+            "volatility_20": np.abs(np.random.randn(n)) * 0.01,
+            "volume_ratio": 1.0 + np.random.randn(n) * 0.3,
+            "funding_rate": np.random.randn(n) * 0.001,
+        })
+        forward_returns = 0.5 * df["returns_20"] + 0.3 * df["volatility_20"] + np.random.randn(n) * 0.01
+        return df, pd.Series(forward_returns)
+
+    def test_mine_returns_candidates(self):
+        from factor_studio.mining.gplearn_miner import SymbolicMiner, CandidateFactor
+        df, fwd = self._make_df()
+        miner = SymbolicMiner(generations=5, population_size=100, n_programs=5)
+        candidates = miner.mine(df, fwd)
+        assert isinstance(candidates, list)
+        assert len(candidates) > 0
+        assert all(isinstance(c, CandidateFactor) for c in candidates)
+
+    def test_candidate_has_required_fields(self):
+        from factor_studio.mining.gplearn_miner import SymbolicMiner
+        df, fwd = self._make_df()
+        miner = SymbolicMiner(generations=5, population_size=100, n_programs=3)
+        candidates = miner.mine(df, fwd)
+        c = candidates[0]
+        assert hasattr(c, "formula")
+        assert hasattr(c, "ic")
+        assert hasattr(c, "complexity")
+        assert isinstance(c.formula, str)
+        assert isinstance(c.ic, float)
+        assert isinstance(c.complexity, int)
+
+    def test_formula_translation(self):
+        from factor_studio.mining.gplearn_miner import gplearn_to_formula
+        # add(X0, X1) with feature_names → (returns_5 + volatility_20)
+        result = gplearn_to_formula("add(X0, X1)", ["returns_5", "volatility_20"])
+        assert "returns_5" in result
+        assert "volatility_20" in result
+        assert "+" in result
+
+    def test_formula_translation_nested(self):
+        from factor_studio.mining.gplearn_miner import gplearn_to_formula
+        result = gplearn_to_formula("mul(sub(X0, X1), X2)", ["a", "b", "c"])
+        # Should produce ((a - b) * c)
+        assert "a" in result and "b" in result and "c" in result
+        assert "-" in result and "*" in result
+
+    def test_formula_translation_div_protected(self):
+        from factor_studio.mining.gplearn_miner import gplearn_to_formula
+        result = gplearn_to_formula("div(X0, X1)", ["a", "b"])
+        assert "1e-10" in result or "0.001" in result
