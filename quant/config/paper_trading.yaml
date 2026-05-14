@@ -1,0 +1,11 @@
+symbol: BTC/USDT:USDT
+timeframe: 15m
+exchange: binance
+data_period: 25d
+train_window: 400
+test_window: 100
+min_strength: 0.2
+strategy: pump_coin_factors
+tick_interval_seconds: 900
+freqtrade_config: quant/trading/config/freqtrade_config_futures.json
+signals_dir: user_data/signals
