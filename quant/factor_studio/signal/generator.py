@@ -4,13 +4,30 @@ from contracts import Signal, FactorValue
 
 
 class SignalGenerator:
-    def __init__(self, weights: dict[str, float], min_strength: float = 0.5, timeframe: str = "15m"):
+    def __init__(
+        self,
+        weights: dict[str, float],
+        min_strength: float = 0.5,
+        timeframe: str = "15m",
+        mode: str = "spot",
+        exit_threshold: float = 0.1,
+    ):
         self.weights = weights
         self.min_strength = min_strength
         self.timeframe = timeframe
+        self.mode = mode
+        self.exit_threshold = exit_threshold
+        self._position = "FLAT"
+
+    @property
+    def position(self) -> str:
+        return self._position
+
+    def reset(self) -> None:
+        self._position = "FLAT"
 
     def generate(self, factor_values: list[FactorValue], strategy: str) -> list[Signal]:
-        """IC-weighted linear combination → trading signals."""
+        """IC-weighted linear combination -> trading signals."""
         df = pd.DataFrame([fv.__dict__ for fv in factor_values])
         if df.empty:
             return []
@@ -30,29 +47,78 @@ class SignalGenerator:
                     weight_sum += weight
                     factors_used[fname] = float(row[fname])
             if not factors_used:
-                import warnings
-                warnings.warn(f"No matching factors found for {row['symbol']} at {row['timestamp']}. Check weights keys.")
                 continue
             if weight_sum > 0:
                 strength = strength / weight_sum
 
-            if strength >= self.min_strength:
-                signal_direction = "BUY"
-            elif strength <= -self.min_strength:
-                signal_direction = "SELL"
-                strength = abs(strength)
-            else:
-                continue
+            ts = row["timestamp"].to_pydatetime() if hasattr(row["timestamp"], "to_pydatetime") else row["timestamp"]
+            symbol = row["symbol"]
 
-            strength = min(strength, 1.0)
-            signals.append(Signal(
-                timestamp=row["timestamp"].to_pydatetime() if hasattr(row["timestamp"], "to_pydatetime") else row["timestamp"],
-                symbol=row["symbol"],
-                signal=signal_direction,
-                strength=round(strength, 4),
-                position=1.0 if signal_direction == "BUY" else 0.0,
-                strategy=strategy,
-                factors=factors_used,
-                metadata={"timeframe": self.timeframe, "expires_at": ""}
-            ))
+            if self.mode == "futures":
+                new_signals = self._futures_transition(strength, ts, symbol, factors_used, strategy)
+                signals.extend(new_signals)
+            else:
+                sig = self._spot_signal(strength, ts, symbol, factors_used, strategy)
+                if sig:
+                    signals.append(sig)
+
         return signals
+
+    def _spot_signal(self, strength, ts, symbol, factors_used, strategy) -> Signal | None:
+        if strength >= self.min_strength:
+            direction = "BUY"
+        elif strength <= -self.min_strength:
+            direction = "SELL"
+            strength = abs(strength)
+        else:
+            return None
+
+        strength = min(strength, 1.0)
+        return Signal(
+            timestamp=ts, symbol=symbol, signal=direction,
+            strength=round(strength, 4),
+            position=1.0 if direction == "BUY" else 0.0,
+            strategy=strategy, factors=factors_used,
+            metadata={"timeframe": self.timeframe, "expires_at": ""},
+        )
+
+    def _futures_transition(self, strength, ts, symbol, factors_used, strategy) -> list[Signal]:
+        result = []
+        entry = self.min_strength
+        exit_t = self.exit_threshold
+
+        def _make_signal(direction: str, pos: float) -> Signal:
+            return Signal(
+                timestamp=ts, symbol=symbol, signal=direction,
+                strength=round(min(abs(strength), 1.0), 4),
+                position=pos, strategy=strategy, factors=factors_used,
+                metadata={"timeframe": self.timeframe, "expires_at": ""},
+            )
+
+        if self._position == "FLAT":
+            if strength >= entry:
+                result.append(_make_signal("OPEN_LONG", 1.0))
+                self._position = "LONG"
+            elif strength <= -entry:
+                result.append(_make_signal("OPEN_SHORT", 1.0))
+                self._position = "SHORT"
+
+        elif self._position == "LONG":
+            if strength <= -entry:
+                result.append(_make_signal("CLOSE_LONG", 0.0))
+                result.append(_make_signal("OPEN_SHORT", 1.0))
+                self._position = "SHORT"
+            elif strength < exit_t:
+                result.append(_make_signal("CLOSE_LONG", 0.0))
+                self._position = "FLAT"
+
+        elif self._position == "SHORT":
+            if strength >= entry:
+                result.append(_make_signal("CLOSE_SHORT", 0.0))
+                result.append(_make_signal("OPEN_LONG", 1.0))
+                self._position = "LONG"
+            elif strength > -exit_t:
+                result.append(_make_signal("CLOSE_SHORT", 0.0))
+                self._position = "FLAT"
+
+        return result
