@@ -245,3 +245,39 @@ class TestChartBuilder:
         fig = build_backtest_figure(ohlcv, [], factor_series, selected_factors=["f_a", "f_b"])
         # rows = 1 (kline) + 2 (factors) + 1 (volume) = 4
         assert len(fig.data) >= 3  # candlestick + 2 factor lines + volume bar
+
+
+class TestIntegration:
+    """Full pipeline: run_backtest → save → load → build_figure → compute_statistics."""
+
+    def test_full_pipeline(self, tmp_path):
+        from dashboard_backtest import (
+            run_backtest, save_backtest_result, load_backtest_result,
+            build_backtest_figure, compute_statistics,
+        )
+        import plotly.graph_objects as go
+
+        df = _make_synth_df(n=800)
+        result = run_backtest(
+            df=df, strategy="pump_coin_detector", symbol="BTC/USDT:USDT",
+            timeframe="15m", period="30d", data_source="local",
+        )
+
+        # Save and reload
+        path = save_backtest_result(result, output_dir=tmp_path)
+        loaded = load_backtest_result(path)
+
+        # Build chart
+        factor_names = list(loaded["factor_series"].keys())
+        selected = factor_names[:2] if len(factor_names) >= 2 else factor_names
+        fig = build_backtest_figure(
+            loaded["ohlcv"], loaded["signals"],
+            loaded["factor_series"], selected_factors=selected,
+        )
+        assert isinstance(fig, go.Figure)
+
+        # Statistics
+        stats = compute_statistics(loaded["trades"])
+        assert "total" in stats
+        assert "win_rate" in stats
+        assert "sharpe" in stats
