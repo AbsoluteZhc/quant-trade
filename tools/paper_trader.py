@@ -164,6 +164,8 @@ def generate_signals(df: pd.DataFrame, cfg: dict) -> list[Signal]:
         min_strength=min_strength,
         strategy=strategy,
         timeframe=timeframe,
+        mode=cfg.get("mode", "spot"),
+        exit_threshold=cfg.get("exit_threshold", 0.1),
     )
     signals = backtester.run(df, usable_factors)
     log(f"  Walk-forward produced {len(signals)} raw signals")
