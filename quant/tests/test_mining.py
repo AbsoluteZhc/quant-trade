@@ -175,3 +175,53 @@ class TestCandidateFilter:
         result = filt.filter(candidates, symbol_dfs=None, existing_factors=None)
         # Dedup by formula should keep only one
         assert len(result) <= 1 or result[0].formula != result[1].formula
+
+
+class TestMiningIntegration:
+    """End-to-end: LightGBM → gplearn → filter pipeline on synthetic data."""
+
+    def _make_multi_symbol_data(self, n=500):
+        np.random.seed(42)
+        dfs = {}
+        for sym in ["BTC/USDT", "ETH/USDT", "SOL/USDT"]:
+            df = pd.DataFrame({
+                "close": 100 + np.cumsum(np.random.randn(n) * 0.5),
+                "returns_5": np.random.randn(n) * 0.02,
+                "returns_20": np.random.randn(n) * 0.05,
+                "volatility_20": np.abs(np.random.randn(n)) * 0.01,
+                "volume_ratio": 1.0 + np.random.randn(n) * 0.3,
+                "funding_rate": np.random.randn(n) * 0.001,
+            })
+            dfs[sym] = df
+        return dfs
+
+    def test_full_pipeline(self):
+        from factor_studio.mining.lgbm_ranker import rank_features
+        from factor_studio.mining.gplearn_miner import SymbolicMiner
+        from factor_studio.mining.candidate_filter import CandidateFilter
+
+        dfs = self._make_multi_symbol_data()
+        primary = dfs["BTC/USDT"]
+
+        feature_cols = ["returns_5", "returns_20", "volatility_20", "volume_ratio", "funding_rate"]
+        X = primary[feature_cols]
+        fwd = primary["close"].pct_change(4).shift(-4)
+
+        # LightGBM
+        ranked = rank_features(X, fwd, top_n=5)
+        assert len(ranked) == 5
+        top_names = [r[0] for r in ranked]
+
+        # gplearn (small for speed)
+        miner = SymbolicMiner(generations=3, population_size=50, n_programs=5)
+        candidates = miner.mine(X[top_names], fwd)
+        assert len(candidates) > 0
+
+        # Filter (relaxed thresholds for synthetic data)
+        filt = CandidateFilter(ic_threshold=0.01, max_complexity=20, min_symbols_stable=1)
+        stability_dfs = {sym: df[top_names + ["close"]] for sym, df in dfs.items()
+                         if all(c in df.columns for c in top_names)}
+        filtered = filt.filter(candidates, symbol_dfs=stability_dfs, existing_factors=None)
+        # At least some should survive with relaxed thresholds
+        # (not guaranteed with random data, so just check no crash)
+        assert isinstance(filtered, list)
