@@ -8,7 +8,7 @@ from contracts import FactorDefinition
 def test_load_factors():
     loader = FactorLoader()
     factors = loader.load("pump_coin_factors")
-    assert len(factors) == 5
+    assert len(factors) == 16
     assert all(isinstance(f, FactorDefinition) for f in factors)
     assert factors[0].name == "f_funding_pressure"
     assert factors[0].category == "derivatives"

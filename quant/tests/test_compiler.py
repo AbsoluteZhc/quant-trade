@@ -11,18 +11,19 @@ from factor_studio.library.compiler import FactorCompiler
 def _frame(n=50):
     idx = [datetime(2026, 5, 12) + timedelta(hours=i) for i in range(n)]
     rng = np.random.default_rng(3)
-    return pd.DataFrame({
+    df = pd.DataFrame({
         "timestamp": idx,
         "symbol": ["BTC/USDT"] * n,
+        "open": 100 + np.cumsum(rng.standard_normal(n)) - 0.5,
+        "high": 100 + np.cumsum(rng.standard_normal(n)) + 1,
+        "low": 100 + np.cumsum(rng.standard_normal(n)) - 1,
         "close": 100 + np.cumsum(rng.standard_normal(n)),
         "volume": rng.integers(100, 500, n).astype(float),
         "funding_rate": rng.standard_normal(n) * 0.001,
         "open_interest": rng.integers(1_000_000, 2_000_000, n).astype(float),
-        "returns_20": rng.standard_normal(n),
-        "volume_ratio": rng.uniform(0.5, 1.5, n),
-        "volatility_20": rng.uniform(0.01, 0.03, n),
-        "volatility_50": rng.uniform(0.01, 0.03, n),
     })
+    from data_hub.features.preprocessing import compute_features
+    return compute_features(df)
 
 
 def test_zscore_formula_compiles():
@@ -116,14 +117,18 @@ def test_compile_library_runs_all_pump_coin_factors():
     loader = FactorLoader()
     factors = loader.load("pump_coin_factors")
     compiler = FactorCompiler()
-    df = _frame()
+    df = _frame(n=100)
     results: dict[str, list[FactorValue]] = {}
     for fd in factors:
         fn = compiler.compile(fd)
         results[fd.name] = fn(df)
-    assert set(results.keys()) == {
-        "f_funding_pressure", "f_oi_surge", "f_momentum_20",
-        "f_volume_climax", "f_volatility_regime",
+    expected_factors = {
+        "f_funding_pressure", "f_oi_surge", "f_oi_direction", "f_funding_momentum",
+        "f_momentum_20", "f_trend_strength", "f_multi_momentum", "f_breakout", "f_ma_cross",
+        "f_rsi_reversal", "f_price_position_reversal",
+        "f_volume_climax", "f_volume_price_divergence", "f_obv_trend",
+        "f_volatility_regime", "f_volatility_squeeze",
     }
+    assert set(results.keys()) == expected_factors
     for name, vs in results.items():
-        assert len(vs) == 50, f"{name} produced {len(vs)} rows"
+        assert len(vs) == 100, f"{name} produced {len(vs)} rows"

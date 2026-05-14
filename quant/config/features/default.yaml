@@ -11,10 +11,22 @@ features:
     kind: pct_change
     source: close
     window: 20
+  - name: returns_60
+    kind: pct_change
+    source: close
+    window: 60
+  - name: sma_10
+    kind: rolling_mean
+    source: close
+    window: 10
   - name: sma_20
     kind: rolling_mean
     source: close
     window: 20
+  - name: sma_30
+    kind: rolling_mean
+    source: close
+    window: 30
   - name: sma_50
     kind: rolling_mean
     source: close
@@ -51,4 +63,40 @@ features:
   - name: zscore_returns_20
     kind: rolling_zscore
     source: returns_1
+    window: 20
+  # --- New features for expanded factor library ---
+  - name: rsi_14
+    kind: rsi
+    source: close
+    window: 14
+  - name: atr_14
+    kind: atr
+    window: 14
+  - name: atr_5
+    kind: atr
+    window: 5
+  - name: atr_20
+    kind: atr
+    window: 20
+  - name: corr_close_volume_20
+    kind: rolling_corr
+    source_a: close
+    source_b: volume
+    window: 20
+  - name: obv
+    kind: obv
+  - name: obv_slope_20
+    kind: slope
+    source: obv
+    window: 20
+  - name: oi_pct_change_5
+    kind: pct_change
+    source: open_interest
+    window: 5
+  - name: sign_returns_5
+    kind: sign
+    source: returns_5
+  - name: funding_rate_sma_20
+    kind: rolling_mean
+    source: funding_rate
     window: 20

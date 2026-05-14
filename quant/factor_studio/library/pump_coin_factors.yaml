@@ -1,13 +1,15 @@
 strategy: pump_coin_detector
-version: 1
+version: 2
 factors:
+  # === Derivatives ===
   - name: f_funding_pressure
     economic_rationale: >
       Extreme negative funding rate means crowded shorts.
       When spot starts pumping, shorts get squeezed — fuel for continuation.
-    formula: zscore(funding_rate, window=720) * -1
+      Window = 5 days of bars (auto-adapted by timeframe).
+    formula: zscore(funding_rate, window=480) * -1
     params:
-      window: 720
+      window: 480
       timeframe: 15m
     category: derivatives
 
@@ -20,6 +22,24 @@ factors:
       lookback: 20
     category: derivatives
 
+  - name: f_oi_direction
+    economic_rationale: >
+      OI increasing + price rising = longs adding (bullish).
+      OI increasing + price falling = shorts adding (bearish).
+      Combines OI change direction with price direction.
+    formula: oi_pct_change_5 * sign_returns_5
+    params: {}
+    category: derivatives
+
+  - name: f_funding_momentum
+    economic_rationale: >
+      Funding rate deviation from its recent mean is more informative
+      than absolute level. Sudden funding spike = crowding happening now.
+    formula: funding_rate - funding_rate_sma_20
+    params: {}
+    category: derivatives
+
+  # === Momentum ===
   - name: f_momentum_20
     economic_rationale: >
       Recent price trend strength. Strong momentum after initial pump
@@ -29,6 +49,58 @@ factors:
       window: 20
     category: momentum
 
+  - name: f_trend_strength
+    economic_rationale: >
+      Price relative to 50-bar SMA. Positive = uptrend, negative = downtrend.
+      Simple but robust trend indicator across crypto assets.
+    formula: close / sma_50 - 1
+    params: {}
+    category: momentum
+
+  - name: f_multi_momentum
+    economic_rationale: >
+      Blended short/medium/long momentum. More stable than single-window
+      because it captures trend at multiple scales.
+    formula: returns_5 * 0.5 + returns_20 * 0.3 + returns_60 * 0.2
+    params: {}
+    category: momentum
+
+  - name: f_breakout
+    economic_rationale: >
+      Price breaking above recent high normalized by ATR.
+      High values = genuine breakout with volatility context.
+      Negative = price near lows, potential breakdown.
+    formula: (close - high_20) / atr_14
+    params: {}
+    category: momentum
+
+  - name: f_ma_cross
+    economic_rationale: >
+      Fast MA above slow MA = bullish regime.
+      Classic trend-following signal, works well in crypto trending markets.
+    formula: sma_10 / sma_30 - 1
+    params: {}
+    category: momentum
+
+  # === Mean Reversion ===
+  - name: f_rsi_reversal
+    economic_rationale: >
+      RSI extremes predict short-term reversals. RSI < 30 = oversold (buy),
+      RSI > 70 = overbought (sell). Centered at 50, inverted so positive = buy signal.
+    formula: 50 - rsi_14
+    params: {}
+    category: mean_reversion
+
+  - name: f_price_position_reversal
+    economic_rationale: >
+      Price near 20-bar low (position~0) tends to bounce.
+      Price near 20-bar high (position~1) tends to pull back.
+      Inverted so low position = positive signal.
+    formula: 0.5 - price_position_20
+    params: {}
+    category: mean_reversion
+
+  # === Volume ===
   - name: f_volume_climax
     economic_rationale: >
       Volume drying up after initial pump = retail exhausted.
@@ -37,6 +109,25 @@ factors:
     params: {}
     category: volume
 
+  - name: f_volume_price_divergence
+    economic_rationale: >
+      Negative correlation between price and volume over 20 bars means
+      price rising on declining volume (weak rally) or falling on declining
+      volume (weak selloff). Strong divergence predicts reversals.
+    formula: corr_close_volume_20 * -1
+    params: {}
+    category: volume
+
+  - name: f_obv_trend
+    economic_rationale: >
+      OBV slope measures persistent buying/selling pressure.
+      Positive slope = money flowing in consistently.
+      Normalized by close price for cross-asset comparability.
+    formula: obv_slope_20 / close
+    params: {}
+    category: volume
+
+  # === Volatility ===
   - name: f_volatility_regime
     economic_rationale: >
       Abnormal vol expansion vs historical baseline signals regime shift.
@@ -45,4 +136,12 @@ factors:
     params:
       short_window: 20
       long_window: 50
+    category: volatility
+
+  - name: f_volatility_squeeze
+    economic_rationale: >
+      ATR contracting (short ATR < long ATR) means volatility squeeze.
+      Squeezes precede explosive moves. Negative value = squeeze building.
+    formula: atr_5 / atr_20 - 1
+    params: {}
     category: volatility
