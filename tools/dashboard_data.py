@@ -4,7 +4,7 @@ import os
 import json
 import glob
 from pathlib import Path
-from datetime import datetime, timezone
+from datetime import datetime
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'quant'))
 
@@ -90,14 +90,14 @@ def run_live_eval(symbol: str, timeframe: str, period: str,
     if proxies:
         try:
             collector = MarketCollector(exchange=exchange, proxies=proxies)
-            end = datetime.now(timezone.utc)
+            end = datetime.utcnow()
             start = end - _parse_period(period)
             rows = collector.fetch_ohlcv(symbol, timeframe, start, end)
         except Exception:
             rows = None
     if not rows:
         collector = MarketCollector(exchange=exchange)
-        end = datetime.now(timezone.utc)
+        end = datetime.utcnow()
         start = end - _parse_period(period)
         rows = collector.fetch_ohlcv(symbol, timeframe, start, end)
     if not rows:
