@@ -72,10 +72,18 @@ Layer 1: Data Hub → Layer 2: Factor Studio → Layer 2.5: Risk Gate → Layer 
 - Design: `docs/superpowers/specs/2026-05-14-futures-signal-state-machine-design.md`
 
 **Backtest Detail Dashboard ✅**
-- `tools/dashboard.py` — Streamlit 主应用（5 tab，回测详情完整，其余 4 tab placeholder）
+- `tools/dashboard.py` — Streamlit 主应用（5 tab，全部完整实现）
 - `tools/dashboard_backtest.py` — run/save/load/pair_signals_to_trades/compute_statistics/build_figure
+- `tools/dashboard_data.py` — 数据加载层（cached/live eval，signal log，proxy fallback）
 - 运行：`conda run -n freqtrade bash -c "PYTHONPATH=quant streamlit run tools/dashboard.py"`
 - 代理 fallback：proxy_cfg 不通时自动直连
+
+**Dashboard 4 Tabs ✅（2026-05-15）**
+- Tab 1 因子排名：IC/Rank IC/IR/stability/regime IC 彩色表格（绿/黄/红阈值），含因子公式列
+- Tab 2 IC 热力图：牛/震荡/熊三市场状态 × 因子 heatmap（RdYlGn，midpoint=0）
+- Tab 3 IC 衰减：horizon=[1,4,12,24,48] 折线图，含 IC=0/0.03 参考线
+- Tab 4 信号日志：最近信号表格，CST 时间，因子贡献展开，BUY/SELL 统计
+- 支持缓存结果（factor_eval_*.json）和实时计算两种模式，实时计算自动保存结果
 
 **Auto Mining ✅（2026-05-15）**
 - `quant/factor_studio/mining/lgbm_ranker.py` — LightGBM 特征重要性排序
@@ -123,18 +131,12 @@ Layer 1: Data Hub → Layer 2: Factor Studio → Layer 2.5: Risk Gate → Layer 
 
 ## 待做规划（优先级顺序）
 
-### 1. Dashboard 4 个 placeholder tab（随时可执行）
-- 计划：`docs/superpowers/plans/2026-05-13-phase2-dashboard.md`（5 个 task，已写好）
-- 内容：因子排名、IC 热力图、IC 衰减曲线、信号日志
-- 前提：因子库已有 21 个验证因子，可以展示了
-- 说"执行 Dashboard 4 tab 计划"即可开始
-
-### 2. 策略调优知识体系（待定）
+### 1. 策略调优知识体系（待定）
 - 目标：让 AI 具备量化调优能力（挖掘因子 → 更新因子库 → 分析 IC → 选因子子集 → 网格搜索参数 → 对比结果 → 给出建议）
 - 候选方案：CLAUDE.md 新增"策略调优知识库"章节 + `strategy-tuning` skill（执行层）
 - **待用户决策后再实现**
 
-### 3. P1/P2 数据源（低优先级）
+### 2. P1/P2 数据源（低优先级）
 - stablecoin mint/burn、TVL、listing announcements（DeFiLlama、CryptoPanic）
 - Twitter mentions、vesting unlock
 
@@ -142,6 +144,6 @@ Layer 1: Data Hub → Layer 2: Factor Studio → Layer 2.5: Risk Gate → Layer 
 
 ## 原则
 
-- Auto Mining 已完成 → 因子库已有 21 个验证因子 → Dashboard 可视化随时可做
+- Auto Mining 已完成 → 因子库已有 21 个验证因子 → Dashboard 全部 5 tab 已完整实现
 - 新因子入库标准：跨 BTC/ETH/SOL 三个 symbol，|IC| > 0.05 有效，> 0.10 显著
 - 所有时间显示用 CST（UTC+8），存储层保持 UTC
