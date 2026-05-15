@@ -14,6 +14,13 @@ sys.path.insert(0, os.path.dirname(__file__))
 import numpy as np
 import pandas as pd
 import streamlit as st
+import plotly.express as px
+import plotly.graph_objects as go
+from dashboard_data import (
+    list_cached_results, load_cached,
+    results_to_summary_df, results_to_decay_df,
+    run_live_eval, load_latest_signals,
+)
 
 st.set_page_config(
     page_title="Factor Manager",
@@ -24,6 +31,68 @@ st.set_page_config(
 st.sidebar.title("Factor Manager")
 st.sidebar.markdown("---")
 
+# Load proxy config early — used by both factor eval and backtest
+try:
+    import yaml
+    dev_cfg_path = os.path.join(os.path.dirname(__file__), '..', 'quant', 'config', 'dev.yaml')
+    with open(dev_cfg_path) as f:
+        dev_cfg = yaml.safe_load(f) or {}
+    proxy_cfg = dev_cfg.get("proxies", {})
+except Exception:
+    proxy_cfg = {}
+
+st.sidebar.markdown("### 因子评估")
+# Strategy selection for factor eval
+import glob as _glob2
+strategy_files2 = _glob2.glob(
+    os.path.join(os.path.dirname(__file__), '..', 'quant', 'factor_studio', 'library', '*.yaml')
+)
+fe_strategy_names = [Path(f).stem for f in strategy_files2 if not Path(f).stem.startswith("_")]
+if not fe_strategy_names:
+    fe_strategy_names = ["pump_coin_factors"]
+fe_strategy = st.sidebar.selectbox("因子库", fe_strategy_names, key="fe_strategy")
+
+fe_data_source = st.sidebar.radio("数据来源", ["缓存结果", "实时计算"], key="fe_data_source")
+
+fe_cached_files = list_cached_results()
+fe_selected_file = None
+fe_run = False
+if fe_data_source == "缓存结果":
+    if fe_cached_files:
+        fe_file_labels = [f.name for f in fe_cached_files]
+        fe_selected_label = st.sidebar.selectbox("选择缓存文件", fe_file_labels, key="fe_cache_file")
+        fe_selected_file = fe_cached_files[fe_file_labels.index(fe_selected_label)]
+    else:
+        st.sidebar.warning("无缓存文件。先运行: python tools/factor_eval.py --save")
+else:
+    fe_symbol = st.sidebar.text_input("交易对", value="BTC/USDT:USDT", key="fe_symbol")
+    fe_timeframe = st.sidebar.selectbox("周期", ["15m", "1h", "4h"], index=1, key="fe_timeframe")
+    fe_period = st.sidebar.selectbox("回看时长", ["30d", "60d", "90d"], index=1, key="fe_period")
+    fe_run = st.sidebar.button("▶ 运行因子评估", type="primary", key="fe_run")
+
+# Load factor eval data
+fe_results = []
+if fe_data_source == "缓存结果" and fe_selected_file:
+    fe_results = load_cached(fe_selected_file)
+elif fe_data_source == "实时计算" and fe_run:
+    with st.spinner(f"正在评估 {fe_symbol} {fe_timeframe} {fe_period}..."):
+        fe_results = run_live_eval(
+            symbol=fe_symbol, timeframe=fe_timeframe, period=fe_period,
+            strategy=fe_strategy, proxies=proxy_cfg or None,
+        )
+    if fe_results:
+        import json as _json
+        out_dir = Path(os.path.dirname(__file__)) / "output"
+        out_dir.mkdir(exist_ok=True)
+        safe_sym = fe_symbol.replace("/", "_").replace(":", "_")
+        fname = f"factor_eval_{safe_sym}_{fe_timeframe}_{fe_period}.json"
+        with open(out_dir / fname, "w") as f:
+            _json.dump(fe_results, f, indent=2, default=str)
+        st.sidebar.success(f"已保存 output/{fname}")
+
+fe_summary_df = results_to_summary_df(fe_results) if fe_results else None
+fe_decay_df = results_to_decay_df(fe_results) if fe_results else None
+
 # Tab layout
 tab_rank, tab_heatmap, tab_decay, tab_signals, tab_backtest = st.tabs(
     ["因子排名", "IC 热力图", "IC 衰减", "信号日志", "回测详情"]
@@ -31,10 +100,65 @@ tab_rank, tab_heatmap, tab_decay, tab_signals, tab_backtest = st.tabs(
 
 # Placeholder tabs (to be implemented by base dashboard plan)
 with tab_rank:
-    st.info("因子排名 — 待实现（base dashboard plan）")
+    st.subheader("因子综合排名")
+    if fe_summary_df is None or fe_summary_df.empty:
+        st.info("左侧选择缓存文件或运行实时评估。")
+    else:
+        display_df = fe_summary_df.copy()
+        display_df = display_df.rename(columns={
+            "factor": "因子", "formula": "公式", "n": "样本数",
+            "ic": "IC", "rank_ic": "Rank IC", "ir": "IR",
+            "sign_consistency": "符号一致率", "ic_std": "IC波动",
+            "ic_bull": "IC(牛)", "ic_ranging": "IC(震荡)", "ic_bear": "IC(熊)",
+        })
+
+        def _color_ic(val):
+            if pd.isna(val): return ""
+            if abs(val) >= 0.05: return "background-color: #d4edda"
+            if abs(val) >= 0.03: return "background-color: #fff3cd"
+            return "background-color: #f8d7da"
+
+        def _color_consistency(val):
+            if pd.isna(val): return ""
+            if val >= 0.7: return "background-color: #d4edda"
+            if val >= 0.5: return "background-color: #fff3cd"
+            return "background-color: #f8d7da"
+
+        ic_cols = [c for c in ["IC", "Rank IC", "IC(牛)", "IC(震荡)", "IC(熊)"] if c in display_df.columns]
+        styled = display_df.style \
+            .applymap(_color_ic, subset=ic_cols) \
+            .applymap(_color_consistency, subset=["符号一致率"]) \
+            .format({
+                "IC": "{:+.4f}", "Rank IC": "{:+.4f}", "IR": "{:+.4f}",
+                "符号一致率": "{:.2f}", "IC波动": "{:.4f}",
+                "IC(牛)": "{:+.4f}", "IC(震荡)": "{:+.4f}", "IC(熊)": "{:+.4f}",
+            }, na_rep="—")
+        st.dataframe(styled, use_container_width=True, height=400)
+        st.caption("绿=|IC|≥0.05  黄=|IC|≥0.03  红=|IC|<0.03 | 符号一致率≥0.7为稳定因子")
 
 with tab_heatmap:
-    st.info("IC 热力图 — 待实现（base dashboard plan）")
+    st.subheader("多市场状态 IC 热力图")
+    if fe_summary_df is None or fe_summary_df.empty:
+        st.info("左侧选择缓存文件或运行实时评估。")
+    else:
+        regime_cols = [c for c in ["ic_bull", "ic_ranging", "ic_bear"] if c in fe_summary_df.columns]
+        if not regime_cols:
+            st.warning("无市场状态 IC 数据。")
+        else:
+            heatmap_data = fe_summary_df.set_index("factor")[regime_cols].T
+            heatmap_data.index = ["牛市", "震荡", "熊市"][:len(regime_cols)]
+            fig = px.imshow(
+                heatmap_data.astype(float),
+                color_continuous_scale="RdYlGn",
+                color_continuous_midpoint=0,
+                aspect="auto",
+                text_auto=".3f",
+                labels={"x": "因子", "y": "市场状态", "color": "IC"},
+                title="各因子在不同市场状态下的 IC",
+            )
+            fig.update_layout(height=350)
+            st.plotly_chart(fig, use_container_width=True)
+            st.caption("颜色越绿 IC 越高，越红越低。理想因子在三种状态下 IC 同号。")
 
 with tab_decay:
     st.info("IC 衰减 — 待实现（base dashboard plan）")
@@ -98,16 +222,6 @@ with tab_backtest:
 
     # -- Main rendering --
     bt_result = None
-
-    # Load proxy from dev.yaml
-    try:
-        import yaml
-        dev_cfg_path = os.path.join(os.path.dirname(__file__), '..', 'quant', 'config', 'dev.yaml')
-        with open(dev_cfg_path) as f:
-            dev_cfg = yaml.safe_load(f) or {}
-        proxy_cfg = dev_cfg.get("proxies", {})
-    except Exception:
-        proxy_cfg = {}
 
     if bt_run:
         with st.spinner(f"正在回测 {bt_symbol} {bt_timeframe} {bt_period}..."):
