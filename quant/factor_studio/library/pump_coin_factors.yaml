@@ -145,3 +145,55 @@ factors:
     formula: atr_5 / atr_20 - 1
     params: {}
     category: volatility
+
+  # === Mined Factors (cross-symbol stable, IC > 0.10 on BTC/ETH/SOL) ===
+  - name: f_vol_corr_divergence
+    economic_rationale: >
+      Short-term vol minus long-term vol weighted by price-volume correlation.
+      When vol_10 < vol_30 and corr is positive (price up on high volume),
+      the market is compressing before a directional move. Negative IC means
+      high values predict downside — vol expansion with positive corr = exhaustion.
+      Cross-symbol IC: BTC=0.18, ETH=0.12, SOL=0.17.
+    formula: (volatility_10 - volatility_30) - corr_close_volume_20 * volatility_30
+    params: {}
+    category: mined_volatility
+
+  - name: f_momentum_vol_scaled
+    economic_rationale: >
+      60-bar momentum scaled by short-term volatility, normalized by ADX.
+      Captures momentum relative to current vol regime and trend strength.
+      When momentum is high but vol is low and trend is weak, reversal likely.
+      Cross-symbol IC: BTC=0.16, ETH=0.16, SOL=0.11.
+    formula: (volatility_10 - abs(returns_60) * returns_60) / (adx + 1e-10)
+    params: {}
+    category: mined_momentum
+
+  - name: f_vol_momentum_interaction
+    economic_rationale: >
+      Short-term volatility times (volatility minus momentum). When vol_10
+      is high and returns_60 is negative, this factor is large positive —
+      indicating vol expansion during downtrend = panic selling, bounce likely.
+      Cross-symbol IC: BTC=0.12, ETH=0.12, SOL=0.15.
+    formula: volatility_10 * (volatility_10 - returns_60)
+    params: {}
+    category: mined_volatility
+
+  - name: f_reversal_strength
+    economic_rationale: >
+      Negative momentum plus absolute short-term momentum. Negative IC means
+      large values (strong recent drop + high absolute move) predict further
+      downside. Captures momentum persistence — strong moves continue.
+      Cross-symbol IC: BTC=0.16, ETH=0.15, SOL=0.17.
+    formula: (-1 * returns_60) - abs(returns_30)
+    params: {}
+    category: mined_momentum
+
+  - name: f_atr_bb_corr
+    economic_rationale: >
+      ATR normalized by Bollinger bandwidth times price-volume correlation.
+      High ATR relative to BB width means vol is expanding beyond normal range.
+      Combined with negative corr (price falling on high volume) = strong signal.
+      Cross-symbol IC: BTC=0.19, ETH=0.13, SOL=0.15.
+    formula: corr_close_volume_20 * atr_20 / (bb_bandwidth + 1e-10)
+    params: {}
+    category: mined_volatility

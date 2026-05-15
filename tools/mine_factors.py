@@ -18,7 +18,7 @@ Pipeline:
 import sys
 import os
 import argparse
-from datetime import datetime, timezone, timedelta
+from datetime import datetime, timedelta
 from pathlib import Path
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), "..", "quant"))
@@ -30,15 +30,15 @@ import pandas as pd
 def parse_args():
     p = argparse.ArgumentParser(description="Auto factor mining engine")
     p.add_argument("--symbols", nargs="+", default=["BTC/USDT:USDT", "ETH/USDT:USDT", "SOL/USDT:USDT"])
-    p.add_argument("--timeframe", default="15m")
-    p.add_argument("--days", type=int, default=30, help="Days of history to fetch")
+    p.add_argument("--timeframe", default="1h")
+    p.add_argument("--days", type=int, default=60, help="Days of history to fetch")
     p.add_argument("--exchange", default="binance")
     p.add_argument("--top-features", type=int, default=10, help="Top N features from LightGBM")
     p.add_argument("--n-programs", type=int, default=20, help="Number of gplearn programs")
     p.add_argument("--generations", type=int, default=20, help="gplearn generations")
     p.add_argument("--population", type=int, default=500, help="gplearn population size")
     p.add_argument("--ic-threshold", type=float, default=0.03)
-    p.add_argument("--max-complexity", type=int, default=20)
+    p.add_argument("--max-complexity", type=int, default=30)
     p.add_argument("--forward-bars", type=int, default=4, help="Forward return horizon (bars)")
     return p.parse_args()
 
@@ -49,8 +49,9 @@ def fetch_data(symbol: str, timeframe: str, days: int, exchange: str) -> pd.Data
     from data_hub.features.preprocessing import compute_features
 
     collector = MarketCollector(exchange=exchange)
-    since = datetime.now(timezone.utc) - timedelta(days=days)
-    rows = collector.fetch_ohlcv(symbol=symbol, timeframe=timeframe, since=since)
+    until = datetime.utcnow()
+    since = until - timedelta(days=days)
+    rows = collector.fetch_ohlcv(symbol=symbol, timeframe=timeframe, since=since, until=until)
 
     df = pd.DataFrame([r.__dict__ for r in rows])
     if df.empty:
@@ -113,7 +114,7 @@ def run_pipeline(args):
     ranked = rank_features(X, forward_returns, top_n=args.top_features)
     print(f"Top {args.top_features} features:")
     for name, imp in ranked:
-        print(f"  {name:25s} importance={imp:.1f}")
+        print(f"  {name:25s} importance={imp:.4f}")
 
     top_feature_names = [r[0] for r in ranked]
     X_top = X[top_feature_names]

@@ -34,11 +34,11 @@ def test_freqtrade_backtest_consumes_replayed_signals(tmp_path):
     (user_data / "signals" / "signal.ready").write_text("ok")
 
     # 2. Download minimal OHLCV data
-    config_path = Path(__file__).parent.parent / "trading" / "config" / "freqtrade_config.json"
+    config_path = Path(__file__).parent.parent / "trading" / "config" / "freqtrade_config_futures.json"
     rc = subprocess.run([
         "freqtrade", "download-data",
         "--config", str(config_path),
-        "--pairs", "BTC/USDT",
+        "--pairs", "BTC/USDT:USDT",
         "--timeframes", "15m",
         "--timerange", "20260414-20260416",
         "--userdir", str(user_data),

@@ -21,8 +21,8 @@ def gplearn_to_formula(expr: str, feature_names: list[str]) -> str:
     gplearn format: add(mul(X0, X1), div(X2, X3))
     output format:  ((X0_name * X1_name) + (X2_name / (X3_name + 1e-10)))
     """
-    for i, name in enumerate(feature_names):
-        expr = expr.replace(f"X{i}", name)
+    for i in sorted(range(len(feature_names)), reverse=True):
+        expr = expr.replace(f"X{i}", feature_names[i])
     tree = ast.parse(expr, mode="eval")
     return _convert_node(tree.body)
 
@@ -61,7 +61,7 @@ class SymbolicMiner:
         generations: int = 20,
         population_size: int = 500,
         n_programs: int = 20,
-        parsimony_coefficient: float = 0.001,
+        parsimony_coefficient: float = 0.005,
         max_samples: float = 0.9,
         random_state: int = 42,
     ):

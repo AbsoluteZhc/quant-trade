@@ -119,8 +119,17 @@ with tab_backtest:
             end = datetime.utcnow()
             start = end - timedelta(days=period_days)
 
-            collector = MarketCollector(exchange="binance", proxies=proxy_cfg if proxy_cfg else None)
-            rows = collector.fetch_ohlcv(bt_symbol, bt_timeframe, start, end)
+            # Try with proxy first, fallback to direct connection
+            rows = None
+            if proxy_cfg:
+                try:
+                    collector = MarketCollector(exchange="binance", proxies=proxy_cfg)
+                    rows = collector.fetch_ohlcv(bt_symbol, bt_timeframe, start, end)
+                except Exception:
+                    pass
+            if not rows:
+                collector = MarketCollector(exchange="binance")
+                rows = collector.fetch_ohlcv(bt_symbol, bt_timeframe, start, end)
             if not rows:
                 st.error("无法获取数据")
             else:

@@ -5,6 +5,6 @@ symbols:
   - ETH/USDT
   - SOL/USDT
 timeframe: 1h
-proxies:
-  http: http://127.0.0.1:10809
-  https: http://127.0.0.1:10809
+# proxies:
+#   http: http://127.0.0.1:10809
+#   https: http://127.0.0.1:10809

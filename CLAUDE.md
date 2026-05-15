@@ -3,6 +3,8 @@
 Hybrid architecture crypto quantitative trading system for personal use + research.
 Medium-low frequency, multi-coin (BTC + altcoins), spot + perpetuals.
 
+**项目状态 & 待办：** `docs/superpowers/PROJECT_STATUS.md` — 每次 session 开始前读这个文件了解当前进度和下一步任务。
+
 ## Architecture (4-layer)
 
 ```

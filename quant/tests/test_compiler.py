@@ -128,6 +128,8 @@ def test_compile_library_runs_all_pump_coin_factors():
         "f_rsi_reversal", "f_price_position_reversal",
         "f_volume_climax", "f_volume_price_divergence", "f_obv_trend",
         "f_volatility_regime", "f_volatility_squeeze",
+        "f_vol_corr_divergence", "f_momentum_vol_scaled", "f_vol_momentum_interaction",
+        "f_reversal_strength", "f_atr_bb_corr",
     }
     assert set(results.keys()) == expected_factors
     for name, vs in results.items():

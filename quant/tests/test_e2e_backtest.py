@@ -17,12 +17,13 @@ from contracts import FactorValue
 
 
 @pytest.mark.slow
-def test_e2e_data_to_signal(market_collector, tmp_path):
+def test_e2e_data_to_signal(tmp_path):
     """End-to-end: fetch live data → clean → features → factor → signal → risk gate."""
     # 1. Fetch data
+    collector = MarketCollector(exchange="binance")
     end = datetime.utcnow()
     start = end - timedelta(days=7)
-    ohlcv = market_collector.fetch_ohlcv("BTC/USDT", "1h", start, end)
+    ohlcv = collector.fetch_ohlcv("BTC/USDT", "1h", start, end)
 
     if len(ohlcv) < 20:
         pytest.skip("Insufficient data fetched — exchange may be rate-limiting")
@@ -52,7 +53,7 @@ def test_e2e_data_to_signal(market_collector, tmp_path):
     # 5. Factor definition
     loader = FactorLoader()
     factors = loader.load("pump_coin_factors")
-    assert len(factors) >= 5  # expanded from 5 to 16 in Phase 2 Extensions
+    assert len(factors) >= 16
 
     # 6. Signal generation (using mocked factor values)
     fv = [
