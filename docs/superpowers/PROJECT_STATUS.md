@@ -101,19 +101,129 @@ Layer 1: Data Hub → Layer 2: Factor Studio → Layer 2.5: Risk Gate → Layer 
 
 ---
 
-## 工具脚本（tools/）
+## 各模块使用方式
+
+### 环境准备
+
+```bash
+# 激活 conda 环境
+conda activate freqtrade
+
+# 运行测试（104 tests）
+conda run -n freqtrade bash -c "PYTHONPATH=quant pytest quant/tests/ --ignore=quant/tests/test_collector.py --ignore=quant/tests/test_market_collector.py -m 'not slow'"
+```
+
+### 1. 因子评估（factor_eval）
+
+评估因子库中所有因子的 IC/IR/decay/stability/regime 表现。
+
+```bash
+# 评估并保存结果到 tools/output/
+conda run -n freqtrade bash -c "PYTHONPATH=quant python tools/factor_eval.py --symbol BTC/USDT:USDT --timeframe 1h --period 60d --save"
+
+# 评估多个 symbol
+conda run -n freqtrade bash -c "PYTHONPATH=quant python tools/factor_eval.py --symbol ETH/USDT:USDT --timeframe 1h --period 60d --save"
+```
+
+输出：`tools/output/factor_eval_*.json`（供 dashboard 使用）
+
+### 2. 因子挖掘（mine_factors）
+
+用 LightGBM + gplearn 自动发现新因子公式。
+
+```bash
+# 标准挖掘（推荐参数）
+conda run -n freqtrade bash -c "PYTHONPATH=quant python tools/mine_factors.py \
+  --symbols BTC/USDT:USDT ETH/USDT:USDT SOL/USDT:USDT \
+  --timeframe 1h --days 60 \
+  --forward-bars 8 --generations 40 --population 2000 --n-programs 50"
+```
+
+输出：`tools/output/candidate_factors_*.yaml`（候选因子草稿，人工审核后加入因子库）
+
+入库标准：跨 BTC/ETH/SOL 三个 symbol，|IC| > 0.05 有效，> 0.10 显著
+
+### 3. Dashboard（Streamlit 可视化）
+
+```bash
+# 启动 dashboard
+conda run -n freqtrade bash -c "PYTHONPATH=quant streamlit run tools/dashboard.py"
+```
+
+5 个 Tab：
+- **因子排名**：IC/IR/stability 彩色表格（需先有 factor_eval 缓存或使用实时计算）
+- **IC 热力图**：牛/震荡/熊三市场状态 heatmap
+- **IC 衰减**：horizon=[1,4,12,24,48] 折线图
+- **信号日志**：最近信号表格（CST 时间）
+- **回测详情**：在线拉取数据 → walk-forward 回测 → K线+信号图 + 统计
+
+### 4. Walk-Forward 信号生成
+
+```bash
+# 生成信号文件（供 freqtrade 消费）
+conda run -n freqtrade bash -c "PYTHONPATH=quant python tools/gen_signals.py \
+  --symbol BTC/USDT:USDT --timeframe 1h --period 60d --mode futures"
+```
+
+输出：`user_data/signals/signal.jsonl` + `signal.ready`
+
+### 5. Paper Trading（模拟交易）
+
+```bash
+# Terminal 1: 信号生成循环（每 15 分钟一次）
+conda run -n freqtrade bash -c "PYTHONPATH=quant python tools/paper_trader.py"
+
+# 或单次运行
+make paper-signals
+
+# Terminal 2: freqtrade dry-run 消费信号
+make paper-trade
+
+# 查看报告
+make paper-report
+```
+
+配置：`quant/config/paper_trading.yaml`
+
+### 6. Freqtrade 回测
+
+```bash
+# Spot 回测
+make backtest
+
+# Futures 回测
+conda run -n freqtrade freqtrade backtesting \
+  --config quant/trading/config/freqtrade_config_futures.json \
+  --strategy SignalReceiver \
+  --timerange 20260401-20260515
+```
+
+### 7. K线 & 特征可视化
+
+```bash
+# K线图
+conda run -n freqtrade bash -c "PYTHONPATH=quant python tools/klines.py --symbol BTC/USDT:USDT --timeframe 1h --period 2h"
+
+# 特征计算展示
+conda run -n freqtrade bash -c "PYTHONPATH=quant python tools/features.py"
+```
+
+---
+
+## 工具脚本速查（tools/）
 
 | 脚本 | 功能 |
 |------|------|
-| `klines.py` | K线可视化 |
-| `features.py` | 特征计算展示 |
 | `factor_eval.py` | 因子评估（IC/IR/decay/stability/regime），--save 保存 JSON |
-| `gen_signals.py` | walk-forward 信号生成，写 user_data/signals/signal.jsonl |
 | `mine_factors.py` | Auto mining CLI（LightGBM → gplearn → filter → YAML 草稿） |
-| `dashboard.py` | Streamlit 主应用（5 tab） |
+| `dashboard.py` | Streamlit 主应用（5 tab，全部实现） |
+| `dashboard_data.py` | Dashboard 数据加载层（cached/live/signals） |
 | `dashboard_backtest.py` | 回测逻辑（run/save/load/stats/chart） |
+| `gen_signals.py` | walk-forward 信号生成 |
 | `paper_trader.py` | 模拟交易信号生成循环 |
 | `paper_report.py` | 每日 PnL 报告 |
+| `klines.py` | K线可视化 |
+| `features.py` | 特征计算展示 |
 
 ---
 
