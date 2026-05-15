@@ -4,7 +4,7 @@ import os
 import json
 import glob
 from pathlib import Path
-from datetime import datetime
+from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'quant'))
 
@@ -63,7 +63,7 @@ def results_to_decay_df(results: list[dict]) -> pd.DataFrame:
 def run_live_eval(symbol: str, timeframe: str, period: str,
                    strategy: str = "pump_coin_factors",
                    exchange: str = "binance",
-                   proxies: dict = None) -> list[dict]:
+                   proxies: dict | None = None) -> list[dict]:
     """Run factor evaluation inline and return results list."""
     from datetime import timedelta
     from dataclasses import asdict
@@ -80,21 +80,24 @@ def run_live_eval(symbol: str, timeframe: str, period: str,
     def _parse_period(p: str) -> timedelta:
         unit = p[-1].lower()
         n = int(p[:-1])
-        return {"h": timedelta(hours=n), "d": timedelta(days=n)}[unit]
+        mapping = {"h": timedelta(hours=n), "d": timedelta(days=n)}
+        if unit not in mapping:
+            raise ValueError(f"Unsupported period unit '{unit}' in '{p}'. Use 'h' (hours) or 'd' (days).")
+        return mapping[unit]
 
     # Try proxy first, fallback to direct
     rows = None
     if proxies:
         try:
             collector = MarketCollector(exchange=exchange, proxies=proxies)
-            end = datetime.utcnow()
+            end = datetime.now(timezone.utc)
             start = end - _parse_period(period)
             rows = collector.fetch_ohlcv(symbol, timeframe, start, end)
         except Exception:
             rows = None
     if not rows:
         collector = MarketCollector(exchange=exchange)
-        end = datetime.utcnow()
+        end = datetime.now(timezone.utc)
         start = end - _parse_period(period)
         rows = collector.fetch_ohlcv(symbol, timeframe, start, end)
     if not rows:
@@ -190,7 +193,11 @@ def run_live_eval(symbol: str, timeframe: str, period: str,
                 r["regime_ic"] = {}
 
             results.append(r)
-        except Exception:
+        except Exception as exc:
+            import logging
+            logging.getLogger(__name__).warning(
+                "Factor '%s' failed during evaluation: %s", fd.name, exc, exc_info=True
+            )
             continue
 
     return results
