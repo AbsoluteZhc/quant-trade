@@ -182,7 +182,38 @@ with tab_decay:
         st.caption("曲线越平缓，因子在更长持仓周期仍有效。快速衰减到 0 的因子只适合短线。")
 
 with tab_signals:
-    st.info("信号日志 — 待实现（base dashboard plan）")
+    st.subheader("最近信号日志")
+    sig_df = load_latest_signals()
+
+    if sig_df.empty:
+        st.info("暂无信号。先运行: python tools/gen_signals.py")
+    else:
+        col1, col2, col3 = st.columns(3)
+        col1.metric("信号总数", len(sig_df))
+        buy_n = sig_df["signal"].isin(["BUY", "OPEN_LONG"]).sum()
+        sell_n = sig_df["signal"].isin(["SELL", "CLOSE_LONG", "CLOSE", "OPEN_SHORT"]).sum()
+        col2.metric("BUY/OPEN_LONG", int(buy_n))
+        col3.metric("SELL/SHORT", int(sell_n))
+
+        display_cols = [c for c in ["timestamp_cst", "symbol", "signal", "strength", "strategy"] if c in sig_df.columns]
+        if "factors" in sig_df.columns:
+            factors_expanded = sig_df["factors"].apply(
+                lambda x: x if isinstance(x, dict) else {}
+            ).apply(pd.Series)
+            sig_display = pd.concat([sig_df[display_cols], factors_expanded], axis=1)
+        else:
+            sig_display = sig_df[display_cols].copy()
+
+        rename_map = {
+            "timestamp_cst": "时间(CST)", "symbol": "交易对",
+            "signal": "方向", "strength": "强度", "strategy": "策略",
+        }
+        sig_display = sig_display.rename(columns={k: v for k, v in rename_map.items() if k in sig_display.columns})
+        if "强度" in sig_display.columns:
+            sig_display["强度"] = sig_display["强度"].map(lambda x: f"{x:.3f}" if pd.notna(x) else "—")
+
+        st.dataframe(sig_display, use_container_width=True, height=400)
+        st.caption("时间已转换为 CST (UTC+8)  |  来源: user_data/signals/")
 
 # -- Tab 5: Backtest Detail -----------------------------------------------
 with tab_backtest:
