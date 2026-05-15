@@ -11,6 +11,9 @@ from dataclasses import asdict
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), '..', 'quant'))
 sys.path.insert(0, os.path.dirname(__file__))
 
+import glob as _glob
+import json as _json
+import yaml
 import numpy as np
 import pandas as pd
 import streamlit as st
@@ -33,7 +36,6 @@ st.sidebar.markdown("---")
 
 # Load proxy config early — used by both factor eval and backtest
 try:
-    import yaml
     dev_cfg_path = os.path.join(os.path.dirname(__file__), '..', 'quant', 'config', 'dev.yaml')
     with open(dev_cfg_path) as f:
         dev_cfg = yaml.safe_load(f) or {}
@@ -43,8 +45,7 @@ except Exception:
 
 st.sidebar.markdown("### 因子评估")
 # Strategy selection for factor eval
-import glob as _glob2
-strategy_files2 = _glob2.glob(
+strategy_files2 = _glob.glob(
     os.path.join(os.path.dirname(__file__), '..', 'quant', 'factor_studio', 'library', '*.yaml')
 )
 fe_strategy_names = [Path(f).stem for f in strategy_files2 if not Path(f).stem.startswith("_")]
@@ -81,7 +82,6 @@ elif fe_data_source == "实时计算" and fe_run:
             strategy=fe_strategy, proxies=proxy_cfg or None,
         )
     if fe_results:
-        import json as _json
         out_dir = Path(os.path.dirname(__file__)) / "output"
         out_dir.mkdir(exist_ok=True)
         safe_sym = fe_symbol.replace("/", "_").replace(":", "_")
@@ -125,9 +125,10 @@ with tab_rank:
             return "background-color: #f8d7da"
 
         ic_cols = [c for c in ["IC", "Rank IC", "IC(牛)", "IC(震荡)", "IC(熊)"] if c in display_df.columns]
+        consistency_cols = ["符号一致率"] if "符号一致率" in display_df.columns else []
         styled = display_df.style \
-            .applymap(_color_ic, subset=ic_cols) \
-            .applymap(_color_consistency, subset=["符号一致率"]) \
+            .map(_color_ic, subset=ic_cols) \
+            .map(_color_consistency, subset=consistency_cols) \
             .format({
                 "IC": "{:+.4f}", "Rank IC": "{:+.4f}", "IR": "{:+.4f}",
                 "符号一致率": "{:.2f}", "IC波动": "{:.4f}",
@@ -175,7 +176,6 @@ with tab_backtest:
         list_backtest_results, build_backtest_figure, compute_statistics,
     )
     from factor_studio.library.loader import FactorLoader
-    import glob as _glob
 
     # -- Sidebar controls --
     st.sidebar.markdown("---")
