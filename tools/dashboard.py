@@ -162,7 +162,24 @@ with tab_heatmap:
             st.caption("颜色越绿 IC 越高，越红越低。理想因子在三种状态下 IC 同号。")
 
 with tab_decay:
-    st.info("IC 衰减 — 待实现（base dashboard plan）")
+    st.subheader("IC 衰减曲线")
+    if fe_decay_df is None or fe_decay_df.empty:
+        st.info("左侧选择缓存文件或运行实时评估。")
+    else:
+        fig = px.line(
+            fe_decay_df,
+            x="horizon", y="ic",
+            color="factor",
+            markers=True,
+            labels={"horizon": "预测 Horizon（K 线数）", "ic": "IC", "factor": "因子"},
+            title="IC 随预测 Horizon 的衰减",
+        )
+        fig.add_hline(y=0, line_dash="dash", line_color="gray")
+        fig.add_hline(y=0.03, line_dash="dot", line_color="green",
+                      annotation_text="IC=0.03 参考线")
+        fig.update_layout(height=450)
+        st.plotly_chart(fig, use_container_width=True)
+        st.caption("曲线越平缓，因子在更长持仓周期仍有效。快速衰减到 0 的因子只适合短线。")
 
 with tab_signals:
     st.info("信号日志 — 待实现（base dashboard plan）")
